@@ -447,19 +447,31 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
               </div>
             </div>
 
-            {/* Pump Hydraulics: 2 generous columns with flex-wrap header so toggles never overflow */}
+            {/* Pump Hydraulics: 2 generous columns with zero overflow risk */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Pump Flow Rate */}
-              <div className="p-4 bg-zinc-50 dark:bg-slate-900/40 rounded-2xl border border-zinc-200 dark:border-slate-700/60 flex flex-col justify-between">
-                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
-                  <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+              <div className="p-4 bg-zinc-50 dark:bg-slate-900/40 rounded-2xl border border-zinc-200 dark:border-slate-700/60 flex flex-col justify-between gap-2.5 overflow-hidden">
+                <div className="flex items-center gap-2">
+                  <div className="w-1.5 h-1.5 rounded-full bg-halliburton-red shrink-0" />
+                  <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest truncate">
                     {t.volPumpRate}
                   </label>
-                  <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-lg p-0.5 shadow-inner shrink-0">
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="1"
+                    value={state.pumpFlowrate}
+                    onChange={e => setState({ ...state, pumpFlowrate: e.target.value })}
+                    onKeyDown={handleKeyDownEnterNext}
+                    className="flex-1 min-w-0 input-style py-2 px-2.5 text-base font-black text-center text-zinc-900 dark:text-white"
+                    placeholder={state.pumpRateUnit === 'gpm' ? '650' : '2460'}
+                  />
+                  <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-xl p-0.5 shadow-inner shrink-0">
                     <button
                       type="button"
                       onClick={() => handleTogglePumpRateUnit('gpm')}
-                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                      className={`px-2.5 py-1 text-[9px] font-black uppercase rounded-lg transition-all ${
                         state.pumpRateUnit === 'gpm'
                           ? 'bg-halliburton-red text-white shadow-sm'
                           : 'text-zinc-600 dark:text-slate-300 hover:text-white'
@@ -470,7 +482,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
                     <button
                       type="button"
                       onClick={() => handleTogglePumpRateUnit('l_min')}
-                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                      className={`px-2.5 py-1 text-[9px] font-black uppercase rounded-lg transition-all ${
                         state.pumpRateUnit === 'l_min'
                           ? 'bg-halliburton-red text-white shadow-sm'
                           : 'text-zinc-600 dark:text-slate-300 hover:text-white'
@@ -480,28 +492,31 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
                     </button>
                   </div>
                 </div>
-                <input
-                  type="number"
-                  step="1"
-                  value={state.pumpFlowrate}
-                  onChange={e => setState({ ...state, pumpFlowrate: e.target.value })}
-                  onKeyDown={handleKeyDownEnterNext}
-                  className="w-full input-style py-2 px-3 text-base font-black text-center text-zinc-900 dark:text-white"
-                  placeholder={state.pumpRateUnit === 'gpm' ? '650' : '2460'}
-                />
               </div>
 
               {/* Pump Displacement */}
-              <div className="p-4 bg-zinc-50 dark:bg-slate-900/40 rounded-2xl border border-zinc-200 dark:border-slate-700/60 flex flex-col justify-between">
-                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
-                  <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+              <div className="p-4 bg-zinc-50 dark:bg-slate-900/40 rounded-2xl border border-zinc-200 dark:border-slate-700/60 flex flex-col justify-between gap-2.5 overflow-hidden">
+                <div className="flex items-center gap-2">
+                  <div className="w-1.5 h-1.5 rounded-full bg-halliburton-red shrink-0" />
+                  <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest truncate">
                     {t.volPumpOutput}
                   </label>
-                  <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-lg p-0.5 shadow-inner shrink-0">
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="0.0001"
+                    value={state.pumpOutput}
+                    onChange={e => setState({ ...state, pumpOutput: e.target.value })}
+                    onKeyDown={handleKeyDownEnterNext}
+                    className="flex-1 min-w-0 input-style py-2 px-2.5 text-base font-black text-center text-zinc-900 dark:text-white"
+                    placeholder={state.pumpOutputUnit === 'bbl_stk' ? '0.1190' : '18.92'}
+                  />
+                  <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-xl p-0.5 shadow-inner shrink-0">
                     <button
                       type="button"
                       onClick={() => handleTogglePumpOutputUnit('bbl_stk')}
-                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                      className={`px-2 py-1 text-[9px] font-black uppercase rounded-lg transition-all ${
                         state.pumpOutputUnit === 'bbl_stk'
                           ? 'bg-halliburton-red text-white shadow-sm'
                           : 'text-zinc-600 dark:text-slate-300 hover:text-white'
@@ -512,7 +527,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
                     <button
                       type="button"
                       onClick={() => handleTogglePumpOutputUnit('l_stk')}
-                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                      className={`px-2 py-1 text-[9px] font-black uppercase rounded-lg transition-all ${
                         state.pumpOutputUnit === 'l_stk'
                           ? 'bg-halliburton-red text-white shadow-sm'
                           : 'text-zinc-600 dark:text-slate-300 hover:text-white'
@@ -522,15 +537,6 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
                     </button>
                   </div>
                 </div>
-                <input
-                  type="number"
-                  step="0.0001"
-                  value={state.pumpOutput}
-                  onChange={e => setState({ ...state, pumpOutput: e.target.value })}
-                  onKeyDown={handleKeyDownEnterNext}
-                  className="w-full input-style py-2 px-3 text-base font-black text-center text-zinc-900 dark:text-white"
-                  placeholder={state.pumpOutputUnit === 'bbl_stk' ? '0.1190' : '18.92'}
-                />
               </div>
             </div>
           </div>

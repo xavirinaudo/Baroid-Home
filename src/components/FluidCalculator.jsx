@@ -233,23 +233,23 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
   const [tabsConfig, setTabsConfig] = useState(() => {
     const DEFAULT_TABS = [
+      { id: 'conv', label: 'Conversor de Unidades', icon: 'repeat', visible: true },
       { id: 'volumetrics', label: 'Volúmenes de Pozo & Bomba', icon: 'cylinder', visible: true },
       { id: 'trip_sheet', label: 'Planilla de Llenado (Trip Tank)', icon: 'clipboard-list', visible: true },
       { id: 'solids_audit', label: 'Control de Sólidos', icon: 'filter', visible: true },
-      { id: 'conv', label: 'Conversor de Unidades', icon: 'repeat', visible: true },
       { id: 'barite', label: 'Ajuste de Densidad', icon: 'arrow-up-circle', visible: true },
-      { id: 'rheology', label: 'Perfil Reológico', icon: 'trending-up', visible: true },
       { id: 'mixing', label: 'Mezcla (Balance Masa)', icon: 'blend', visible: true },
+      { id: 'slug', label: 'Píldoras (Slugs)', icon: 'flask-conical', visible: true },
+      { id: 'fit', label: 'Integridad (FIT)', icon: 'shield-check', visible: true },
+      { id: 'rheology', label: 'Perfil Reológico', icon: 'trending-up', visible: true },
       { id: 'lgs_retort', label: 'Cálculo LGS y WPS', icon: 'percent', visible: true },
       { id: 'wps_adjust', label: 'Ajuste de WPS', icon: 'zap', visible: true },
       { id: 'lgs', label: 'Dilución LGS', icon: 'sliders', visible: true },
       { id: 'owr', label: 'Relación Aceite/Agua', icon: 'droplets', visible: true },
       { id: 'eng', label: 'Hidrostática & Capacidad', icon: 'droplet', visible: true },
-      { id: 'slug', label: 'Píldoras (Slugs)', icon: 'flask-conical', visible: true },
-      { id: 'fit', label: 'Integridad (FIT)', icon: 'shield-check', visible: true },
       { id: 'pfmf', label: 'Pf/Mf & Tratamiento', icon: 'beaker', visible: true }
     ];
-    const saved = localStorage.getItem('baroid_calc_tabs_v8');
+    const saved = localStorage.getItem('baroid_calc_tabs_v9');
     if (!saved) return DEFAULT_TABS;
     try {
       const parsed = JSON.parse(saved).filter(t => t.id !== 'formulation');
@@ -270,7 +270,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
   }, [treatmentConfig]);
 
   useEffect(() => {
-    localStorage.setItem('baroid_calc_tabs_v8', JSON.stringify(tabsConfig));
+    localStorage.setItem('baroid_calc_tabs_v9', JSON.stringify(tabsConfig));
   }, [tabsConfig]);
 
   // Special Hybrid Units for Mixing and Barite
@@ -1601,9 +1601,9 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
         </div>
       </div>
 
-      {/* SubTabs Navigation */}
-      <div className="relative group/nav">
-        <div id="subtabs-container" className="flex gap-2 overflow-x-auto pb-6 custom-scrollbar no-scrollbar-at-rest scroll-smooth">
+      {/* SubTabs Navigation - 2-Row Responsive Multi-Pill Rack with 100% Visibility */}
+      <div className="bg-slate-50/80 dark:bg-slate-900/40 p-3 sm:p-4 rounded-[2.5rem] border border-zinc-200 dark:border-slate-800 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
           {tabsConfig.map((tab, idx) => (
             <div key={tab.id} className={`relative flex items-center group/tab-item ${(tab.visible || isEditing) ? 'block' : 'hidden'}`}>
               {isEditing && (
@@ -1615,23 +1615,22 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
               )}
               <button
                 onClick={() => setActiveSubTab(tab.id)}
-                className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all border ${!tab.visible ? 'opacity-40 border-dashed bg-transparent' : ''} ${activeSubTab === tab.id ? 'bg-zinc-900 text-white border-zinc-900 shadow-md ring-2 ring-halliburton-red/10' : 'bg-white dark:bg-slate-800 text-zinc-500 border-zinc-100 dark:border-zinc-700 hover:border-halliburton-red'}`}
+                className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${!tab.visible ? 'opacity-40 border-dashed bg-transparent' : ''} ${
+                  activeSubTab === tab.id
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-halliburton-red shadow-lg ring-2 ring-halliburton-red/30'
+                    : 'bg-white dark:bg-slate-800/80 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-slate-700/80 hover:border-halliburton-red/60 hover:text-halliburton-red dark:hover:text-white'
+                }`}
               >
-                <Icon name={tab.icon} size={14} />
+                <Icon
+                  name={tab.icon}
+                  size={14}
+                  className={activeSubTab === tab.id ? 'text-halliburton-red' : 'text-zinc-400 group-hover/tab-item:text-halliburton-red'}
+                />
                 {getTabLabel(tab.id)}
               </button>
             </div>
           ))}
         </div>
-        <button
-          onClick={() => {
-            const container = document.getElementById('subtabs-container');
-            if (container) container.scrollBy({ left: 200, behavior: 'smooth' });
-          }}
-          className="absolute right-0 top-1/2 -translate-y-1/2 w-10 h-10 bg-white/90 dark:bg-slate-800/90 shadow-xl rounded-full flex items-center justify-center opacity-0 group-hover/nav:opacity-100 transition-opacity border border-zinc-200 dark:border-zinc-700 z-30"
-        >
-          <Icon name="chevron-right" size={20} className="text-halliburton-red" />
-        </button>
       </div>
 
       {/* Content Sections */}
