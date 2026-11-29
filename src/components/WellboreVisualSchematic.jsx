@@ -4,7 +4,8 @@ import { CONSTANTS } from '../utils/volumetricEngine';
 
 /**
  * Interactive Didactic Wellbore Visual Cross-Section (SVG)
- * Illustrates drillpipe, casing sections, open hole, shoes, and fluid volumes with tooltips.
+ * Features an intelligent spotlight focus on hover, illuminated annular highlighting,
+ * bright metallic casing geometry, and high-visibility volume inspection.
  */
 const WellboreVisualSchematic = ({
   volumetrics,
@@ -18,16 +19,17 @@ const WellboreVisualSchematic = ({
   unitMode = 'metric'
 }) => {
   const [hoveredElement, setHoveredElement] = useState(null);
+  const [pinnedIndex, setPinnedIndex] = useState(null);
 
   const td = Math.max(100, Number(totalDepth) || 3200);
-  const svgWidth = 460;
-  const svgHeight = 580;
+  const svgWidth = 470;
+  const svgHeight = 590;
 
   // Geometry layout coordinates
-  const topSurfaceY = 55;
-  const bottomWellY = 520;
+  const topSurfaceY = 56;
+  const bottomWellY = 525;
   const wellHeight = bottomWellY - topSurfaceY;
-  const centerX = 205; // Placed slightly left to leave room for staggered tags on right
+  const centerX = 205; // Positioned to leave generous space for right-side illuminated volume tags
 
   // Helper to map depth (m) to SVG Y coordinate
   const depthToY = (depthM) => {
@@ -41,7 +43,6 @@ const WellboreVisualSchematic = ({
 
   const getSectionRadius = (diamInches) => {
     const diam = Number(diamInches) || 8.5;
-    // Base scale: 8.5" -> 34px radius, 9.625" -> 38px, 12.25" -> 46px, etc.
     return Math.max(pipeOuterRadius + 8, Math.min(62, (diam / 8.5) * 34));
   };
 
@@ -53,18 +54,23 @@ const WellboreVisualSchematic = ({
   };
 
   const processedSections = volumetrics?.annular?.sections || [];
+  const activeHover = hoveredElement !== null ? hoveredElement : (pinnedIndex !== null ? processedSections[pinnedIndex] : null);
+  const hasAnyHover = activeHover !== null;
 
   return (
-    <div className="bg-zinc-900 rounded-[3rem] p-6 lg:p-8 text-white border border-zinc-800 shadow-2xl relative overflow-hidden flex flex-col justify-between">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-zinc-800/80 pb-4 mb-3 gap-3">
+    <div className="bg-gradient-to-b from-slate-800/95 via-slate-900 to-zinc-950 rounded-[3rem] p-6 lg:p-8 text-white border border-slate-700/80 shadow-2xl relative overflow-hidden flex flex-col justify-between backdrop-blur-xl transition-all">
+      {/* Top Ambient Glow Line */}
+      <div className="absolute top-0 left-1/4 right-1/4 h-[2px] bg-gradient-to-r from-transparent via-blue-400/40 to-transparent pointer-events-none"></div>
+
+      {/* Header with High-Contrast Badges */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-700/80 pb-4 mb-3 gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-3 h-3 rounded-full bg-halliburton-red animate-pulse"></div>
+          <div className="w-3.5 h-3.5 rounded-full bg-halliburton-red animate-pulse shadow-md shadow-red-500/50"></div>
           <div>
-            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-zinc-400 block">
+            <span className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-300 block">
               {lang === 'es' ? 'Visualización Didáctica' : 'Didactic Cross-Section'}
             </span>
-            <h5 className="text-lg font-black italic text-white flex items-center gap-2">
+            <h5 className="text-lg font-black italic text-white flex items-center gap-2 tracking-wide">
               {lang === 'es' ? 'Perfil Hidráulico de Pozo' : 'Wellbore Hydraulics Profile'}
             </h5>
           </div>
@@ -72,14 +78,14 @@ const WellboreVisualSchematic = ({
 
         {/* Legend pills */}
         <div className="flex flex-wrap items-center gap-2 text-[9px] font-black uppercase tracking-wider">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700">
-            <span className="w-2 h-2 rounded-full bg-slate-400"></span> Casing
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600 shadow-sm">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-300 shadow-sm"></span> Casing
           </span>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700">
-            <span className="w-2 h-2 rounded-full bg-[#8c6239]"></span> {lang === 'es' ? 'Hoyo Abierto' : 'Open Hole'}
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600 shadow-sm">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#b48050] shadow-sm"></span> {lang === 'es' ? 'Hoyo Abierto' : 'Open Hole'}
           </span>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700">
-            <span className="w-2 h-2 rounded-full bg-halliburton-red"></span> {lang === 'es' ? 'Sondeo' : 'Drillpipe'}
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600 shadow-sm">
+            <span className="w-2.5 h-2.5 rounded-full bg-halliburton-red shadow-sm"></span> {lang === 'es' ? 'Sondeo' : 'Drillpipe'}
           </span>
         </div>
       </div>
@@ -88,26 +94,42 @@ const WellboreVisualSchematic = ({
       <div className="relative flex justify-center items-center my-1">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          className="w-full max-w-[450px] h-auto select-none overflow-visible"
+          className="w-full max-w-[465px] h-auto select-none overflow-visible"
         >
           <defs>
-            {/* Fluid gradient */}
+            {/* Luminous chamber backdrop */}
+            <radialGradient id="chamberGlow" cx="50%" cy="35%" r="65%">
+              <stop offset="0%" stopColor="#1e293b" stopOpacity="0.75" />
+              <stop offset="70%" stopColor="#0f172a" stopOpacity="0.9" />
+              <stop offset="100%" stopColor="#090d16" stopOpacity="0.98" />
+            </radialGradient>
+
+            {/* Normal active fluid gradient */}
             <linearGradient id="fluidGradientActive" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#1e3a5f" stopOpacity="0.9" />
-              <stop offset="50%" stopColor="#2563eb" stopOpacity="0.8" />
-              <stop offset="100%" stopColor="#1e3a5f" stopOpacity="0.9" />
+              <stop offset="0%" stopColor="#1d4ed8" stopOpacity="0.85" />
+              <stop offset="50%" stopColor="#3b82f6" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.85" />
             </linearGradient>
 
+            {/* Spotlight Highlight fluid gradient for hovered annular section */}
+            <linearGradient id="fluidGradientSpotlight" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#0284c7" stopOpacity="1" />
+              <stop offset="30%" stopColor="#38bdf8" stopOpacity="1" />
+              <stop offset="70%" stopColor="#67e8f9" stopOpacity="1" />
+              <stop offset="100%" stopColor="#0284c7" stopOpacity="1" />
+            </linearGradient>
+
+            {/* Standby pits fluid gradient */}
             <linearGradient id="fluidGradientStandby" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#27272a" stopOpacity="0.8" />
-              <stop offset="50%" stopColor="#3f3f46" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#27272a" stopOpacity="0.8" />
+              <stop offset="0%" stopColor="#334155" stopOpacity="0.8" />
+              <stop offset="50%" stopColor="#475569" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#334155" stopOpacity="0.8" />
             </linearGradient>
 
-            {/* Drillpipe Steel gradient */}
+            {/* Drillpipe Steel gradient (Luminous Red) */}
             <linearGradient id="dpSteel" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#c41230" />
-              <stop offset="35%" stopColor="#e53e3e" />
+              <stop offset="35%" stopColor="#f87171" />
               <stop offset="70%" stopColor="#c41230" />
               <stop offset="100%" stopColor="#7a0a1a" />
             </linearGradient>
@@ -115,41 +137,63 @@ const WellboreVisualSchematic = ({
             {/* Drillpipe Inner Bore gradient */}
             <linearGradient id="dpInner" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#090d16" />
-              <stop offset="50%" stopColor="#172554" />
+              <stop offset="50%" stopColor="#1e3a8a" />
               <stop offset="100%" stopColor="#090d16" />
             </linearGradient>
 
-            {/* Casing Steel gradient */}
-            <linearGradient id="casingSteel" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#64748b" />
-              <stop offset="40%" stopColor="#94a3b8" />
-              <stop offset="70%" stopColor="#cbd5e1" />
-              <stop offset="100%" stopColor="#475569" />
+            {/* Casing Steel gradient (Bright Platinum / Silver) */}
+            <linearGradient id="casingSteelBright" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#94a3b8" />
+              <stop offset="30%" stopColor="#e2e8f0" />
+              <stop offset="60%" stopColor="#ffffff" />
+              <stop offset="100%" stopColor="#64748b" />
             </linearGradient>
 
-            {/* Open Hole Rock Pattern */}
-            <pattern id="rockPattern" width="12" height="12" patternUnits="userSpaceOnUse">
-              <line x1="0" y1="12" x2="12" y2="0" stroke="#5c4033" strokeWidth="1.2" strokeOpacity="0.5" />
-              <circle cx="6" cy="6" r="1" fill="#8c6239" opacity="0.4" />
+            {/* Open Hole Rock Pattern with warmer earth tones */}
+            <pattern id="rockPatternWarm" width="12" height="12" patternUnits="userSpaceOnUse">
+              <line x1="0" y1="12" x2="12" y2="0" stroke="#8c6239" strokeWidth="1.2" strokeOpacity="0.6" />
+              <circle cx="6" cy="6" r="1.2" fill="#b48050" opacity="0.5" />
             </pattern>
+
+            {/* Luminous Glow Filter for Highlighted Section */}
+            <filter id="spotlightGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="3.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
           </defs>
 
+          {/* Wellbore Chamber Background */}
+          <rect
+            x="48"
+            y={topSurfaceY}
+            width={centerX * 2 - 48 + 30}
+            height={wellHeight + 20}
+            rx="16"
+            fill="url(#chamberGlow)"
+            stroke="#334155"
+            strokeWidth="1"
+            opacity="0.8"
+          />
+
           {/* Depth Scale Grid on Left */}
-          <g className="text-[9px] font-mono fill-zinc-500">
-            <line x1="22" y1={topSurfaceY} x2="42" y2={topSurfaceY} stroke="#3f3f46" strokeWidth="1" strokeDasharray="2 2" />
+          <g className="text-[9px] font-mono fill-slate-400">
+            <line x1="22" y1={topSurfaceY} x2="48" y2={topSurfaceY} stroke="#475569" strokeWidth="1" strokeDasharray="2 2" />
             <text x="18" y={topSurfaceY + 3} textAnchor="end">0 m</text>
 
-            <line x1="22" y1={depthToY(td * 0.25)} x2="42" y2={depthToY(td * 0.25)} stroke="#27272a" strokeWidth="1" strokeDasharray="2 2" />
+            <line x1="22" y1={depthToY(td * 0.25)} x2="48" y2={depthToY(td * 0.25)} stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
             <text x="18" y={depthToY(td * 0.25) + 3} textAnchor="end">{Math.round(td * 0.25)} m</text>
 
-            <line x1="22" y1={depthToY(td * 0.5)} x2="42" y2={depthToY(td * 0.5)} stroke="#27272a" strokeWidth="1" strokeDasharray="2 2" />
+            <line x1="22" y1={depthToY(td * 0.5)} x2="48" y2={depthToY(td * 0.5)} stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
             <text x="18" y={depthToY(td * 0.5) + 3} textAnchor="end">{Math.round(td * 0.5)} m</text>
 
-            <line x1="22" y1={depthToY(td * 0.75)} x2="42" y2={depthToY(td * 0.75)} stroke="#27272a" strokeWidth="1" strokeDasharray="2 2" />
+            <line x1="22" y1={depthToY(td * 0.75)} x2="48" y2={depthToY(td * 0.75)} stroke="#334155" strokeWidth="1" strokeDasharray="2 2" />
             <text x="18" y={depthToY(td * 0.75) + 3} textAnchor="end">{Math.round(td * 0.75)} m</text>
 
-            <line x1="22" y1={bottomWellY} x2="42" y2={bottomWellY} stroke="#3f3f46" strokeWidth="1" strokeDasharray="2 2" />
-            <text x="18" y={bottomWellY + 3} textAnchor="end" className="fill-halliburton-red font-bold">{td} m</text>
+            <line x1="22" y1={bottomWellY} x2="48" y2={bottomWellY} stroke="#ef4444" strokeWidth="1.2" strokeDasharray="2 2" />
+            <text x="18" y={bottomWellY + 3} textAnchor="end" className="fill-red-400 font-bold">{td} m</text>
           </g>
 
           {/* Surface Pits Representation at Top */}
@@ -161,35 +205,36 @@ const WellboreVisualSchematic = ({
               volM3: volumetrics?.activeTotal?.pitsVolumeM3 || pitsVolumeM3,
               volBbl: volumetrics?.activeTotal?.pitsVolumeBbl || (pitsVolumeM3 * CONSTANTS.M3_TO_BBL),
               detail: includePits
-                ? (lang === 'es' ? 'Piletas Activas en Circulación' : 'Active Surface Circulating Pits')
-                : (lang === 'es' ? 'Piletas en Espera (Excluidas de Bombeo)' : 'Pits in Standby (Excluded from Cycle)')
+                ? (lang === 'es' ? 'Piletas Activas en Circulación de Pozo' : 'Active Surface Circulating Pits')
+                : (lang === 'es' ? 'Piletas en Espera (Excluidas del Circuito)' : 'Pits in Standby (Excluded from Cycle)')
             })}
             onMouseLeave={() => setHoveredElement(null)}
           >
             <rect
-              x={centerX - 135}
-              y={8}
-              width={270}
-              height={30}
-              rx={10}
-              fill="#18181b"
-              stroke={includePits ? '#3b82f6' : '#52525b'}
-              strokeWidth={includePits ? 1.5 : 1}
+              x={centerX - 138}
+              y={7}
+              width={276}
+              height={32}
+              rx={12}
+              fill="#0f172a"
+              stroke={includePits ? '#38bdf8' : '#64748b'}
+              strokeWidth={includePits ? 2 : 1}
               strokeDasharray={includePits ? 'none' : '4 3'}
+              className="transition-all"
             />
             {/* Fluid fill inside pits */}
             <rect
-              x={centerX - 132}
-              y={14}
-              width={264}
+              x={centerX - 134}
+              y={13}
+              width={268}
               height={20}
-              rx={7}
+              rx={8}
               fill={includePits ? "url(#fluidGradientActive)" : "url(#fluidGradientStandby)"}
-              opacity={includePits ? 0.9 : 0.4}
+              opacity={includePits ? 0.95 : 0.45}
             />
             <text
               x={centerX}
-              y={28}
+              y={27}
               textAnchor="middle"
               className="text-[10px] font-black uppercase tracking-widest fill-white pointer-events-none drop-shadow"
             >
@@ -204,12 +249,16 @@ const WellboreVisualSchematic = ({
             const secHeight = Math.max(8, endY - startY);
             const outerRadius = getSectionRadius(sec.diameter);
             const isCasing = sec.type === 'casing' || i < processedSections.length - 1;
-            const isHovered = hoveredElement && hoveredElement.index === i;
+
+            const isHovered = activeHover && activeHover.index === i;
+            const isDimmed = hasAnyHover && !isHovered;
 
             return (
               <g
                 key={`ann-sec-${i}`}
-                className="cursor-pointer group"
+                className="cursor-pointer transition-all duration-200"
+                style={{ opacity: isDimmed ? 0.35 : 1.0 }}
+                onClick={() => setPinnedIndex(pinnedIndex === i ? null : i)}
                 onMouseEnter={() => setHoveredElement({
                   index: i,
                   type: isCasing ? 'casing' : 'open_hole',
@@ -220,118 +269,124 @@ const WellboreVisualSchematic = ({
                   volBbl: sec.volumeBbl,
                   pct: sec.pctOfAnnular?.toFixed(1),
                   capacity: isMetric ? `${(sec.capacityM3_m * 1000).toFixed(2)} L/m` : `${sec.capacityBbl_ft.toFixed(4)} bbl/ft`,
-                  detail: `${lang === 'es' ? 'Longitud' : 'Length'}: ${sec.length} m | ${sec.pctOfAnnular?.toFixed(1)}% ${lang === 'es' ? 'del anular' : 'of annular'}`
+                  detail: `${lang === 'es' ? 'Tramo' : 'Interval'}: ${sec.from} a ${sec.to} m (${sec.length} m) | ${sec.pctOfAnnular?.toFixed(1)}% ${lang === 'es' ? 'del anular' : 'of annular'}`
                 })}
                 onMouseLeave={() => setHoveredElement(null)}
               >
                 {/* Outer Wall Background / Textures */}
                 {isCasing ? (
-                  // Casing Wall (Left & Right Steel Plates)
+                  // Casing Section
                   <g>
-                    {/* Annular fluid column */}
+                    {/* Annular fluid column with Spotlight Glow */}
                     <rect
                       x={centerX - outerRadius}
                       y={startY}
                       width={outerRadius * 2}
                       height={secHeight}
-                      fill="url(#fluidGradientActive)"
+                      fill={isHovered ? "url(#fluidGradientSpotlight)" : "url(#fluidGradientActive)"}
                       opacity={isHovered ? 1.0 : 0.85}
+                      stroke={isHovered ? "#38bdf8" : "none"}
+                      strokeWidth={isHovered ? 2.5 : 0}
+                      filter={isHovered ? "url(#spotlightGlow)" : "none"}
                     />
 
-                    {/* Left Casing Wall */}
+                    {/* Left Casing Wall (Bright Silver Steel) */}
                     <rect
-                      x={centerX - outerRadius - 4}
+                      x={centerX - outerRadius - 5}
                       y={startY}
-                      width={4}
+                      width={5}
                       height={secHeight}
-                      fill="url(#casingSteel)"
-                      stroke={isHovered ? '#ffffff' : 'none'}
-                      strokeWidth={0.5}
+                      fill="url(#casingSteelBright)"
+                      stroke={isHovered ? '#ffffff' : '#475569'}
+                      strokeWidth={isHovered ? 1.2 : 0.5}
                     />
                     {/* Right Casing Wall */}
                     <rect
                       x={centerX + outerRadius}
                       y={startY}
-                      width={4}
+                      width={5}
                       height={secHeight}
-                      fill="url(#casingSteel)"
-                      stroke={isHovered ? '#ffffff' : 'none'}
-                      strokeWidth={0.5}
+                      fill="url(#casingSteelBright)"
+                      stroke={isHovered ? '#ffffff' : '#475569'}
+                      strokeWidth={isHovered ? 1.2 : 0.5}
                     />
 
-                    {/* Casing Shoe Chamfer / Terminal Guide at Shoe Depth */}
+                    {/* Casing Shoe Chamfer / Guide at Shoe Depth */}
                     <g>
                       <polygon
-                        points={`${centerX - outerRadius - 5},${endY} ${centerX - outerRadius + 2},${endY + 6} ${centerX - outerRadius},${endY}`}
-                        fill="#cbd5e1"
-                        stroke="#475569"
-                        strokeWidth="0.5"
+                        points={`${centerX - outerRadius - 6},${endY} ${centerX - outerRadius + 2},${endY + 7} ${centerX - outerRadius},${endY}`}
+                        fill="#ffffff"
+                        stroke="#0f172a"
+                        strokeWidth="0.8"
                       />
                       <polygon
-                        points={`${centerX + outerRadius + 5},${endY} ${centerX + outerRadius - 2},${endY + 6} ${centerX + outerRadius},${endY}`}
-                        fill="#cbd5e1"
-                        stroke="#475569"
-                        strokeWidth="0.5"
+                        points={`${centerX + outerRadius + 6},${endY} ${centerX + outerRadius - 2},${endY + 7} ${centerX + outerRadius},${endY}`}
+                        fill="#ffffff"
+                        stroke="#0f172a"
+                        strokeWidth="0.8"
                       />
-                      {/* Guide line and depth badge for Casing Shoe */}
+                      {/* Depth Guide line for Shoe */}
                       <line
-                        x1={centerX - outerRadius - 5}
+                        x1={centerX - outerRadius - 6}
                         y1={endY}
-                        x2="46"
+                        x2="48"
                         y2={endY}
-                        stroke="#94a3b8"
-                        strokeWidth="1"
-                        strokeDasharray="2 2"
-                        opacity="0.8"
+                        stroke={isHovered ? "#38bdf8" : "#94a3b8"}
+                        strokeWidth={isHovered ? 1.5 : 1}
+                        strokeDasharray={isHovered ? "none" : "2 2"}
+                        opacity={isHovered ? 1.0 : 0.75}
                       />
                       <rect
                         x="48"
                         y={endY - 9}
-                        width="68"
+                        width="70"
                         height="18"
-                        rx="4"
-                        fill="#1e293b"
-                        stroke="#64748b"
-                        strokeWidth="0.8"
+                        rx="5"
+                        fill={isHovered ? "#0369a1" : "#1e293b"}
+                        stroke={isHovered ? "#38bdf8" : "#64748b"}
+                        strokeWidth={isHovered ? 1.5 : 0.8}
                       />
                       <text
-                        x="82"
+                        x="83"
                         y={endY + 3}
                         textAnchor="middle"
-                        className="text-[8px] font-black uppercase tracking-wider fill-slate-300"
+                        className={`text-[8px] font-black uppercase tracking-wider ${isHovered ? 'fill-white' : 'fill-slate-200'}`}
                       >
                         {lang === 'es' ? 'Zap.' : 'Shoe'} {sec.to}m
                       </text>
                     </g>
                   </g>
                 ) : (
-                  // Open Hole Formation Wall
+                  // Open Hole Section
                   <g>
-                    {/* Earth textured backing */}
+                    {/* Warm Earth textured backing */}
                     <rect
-                      x={centerX - outerRadius - 8}
+                      x={centerX - outerRadius - 9}
                       y={startY}
-                      width={outerRadius * 2 + 16}
+                      width={outerRadius * 2 + 18}
                       height={secHeight}
-                      fill="url(#rockPattern)"
+                      fill="url(#rockPatternWarm)"
                     />
-                    {/* Fluid column */}
+                    {/* Annular fluid column with Spotlight Glow */}
                     <rect
                       x={centerX - outerRadius}
                       y={startY}
                       width={outerRadius * 2}
                       height={secHeight}
-                      fill="url(#fluidGradientActive)"
-                      opacity={isHovered ? 1.0 : 0.9}
+                      fill={isHovered ? "url(#fluidGradientSpotlight)" : "url(#fluidGradientActive)"}
+                      opacity={isHovered ? 1.0 : 0.88}
+                      stroke={isHovered ? "#38bdf8" : "none"}
+                      strokeWidth={isHovered ? 2.5 : 0}
+                      filter={isHovered ? "url(#spotlightGlow)" : "none"}
                     />
-                    {/* Dashed borehole rock wall */}
+                    {/* Borehole formation rock wall (warm dashed line) */}
                     <line
                       x1={centerX - outerRadius}
                       y1={startY}
                       x2={centerX - outerRadius}
                       y2={endY}
-                      stroke="#8c6239"
-                      strokeWidth="2.5"
+                      stroke={isHovered ? "#38bdf8" : "#d97706"}
+                      strokeWidth={isHovered ? 3 : 2.5}
                       strokeDasharray="4 2"
                     />
                     <line
@@ -339,8 +394,8 @@ const WellboreVisualSchematic = ({
                       y1={startY}
                       x2={centerX + outerRadius}
                       y2={endY}
-                      stroke="#8c6239"
-                      strokeWidth="2.5"
+                      stroke={isHovered ? "#38bdf8" : "#d97706"}
+                      strokeWidth={isHovered ? 3 : 2.5}
                       strokeDasharray="4 2"
                     />
 
@@ -348,25 +403,25 @@ const WellboreVisualSchematic = ({
                     <line
                       x1={centerX - outerRadius}
                       y1={endY}
-                      x2="46"
+                      x2="48"
                       y2={endY}
-                      stroke="#c41230"
-                      strokeWidth="1"
-                      strokeDasharray="2 2"
-                      opacity="0.8"
+                      stroke="#ef4444"
+                      strokeWidth={isHovered ? 1.5 : 1}
+                      strokeDasharray={isHovered ? "none" : "2 2"}
+                      opacity="0.9"
                     />
                     <rect
                       x="48"
                       y={endY - 9}
-                      width="68"
+                      width="70"
                       height="18"
-                      rx="4"
-                      fill="#7a0a1a"
-                      stroke="#c41230"
-                      strokeWidth="0.8"
+                      rx="5"
+                      fill="#7f1d1d"
+                      stroke="#ef4444"
+                      strokeWidth="1"
                     />
                     <text
-                      x="82"
+                      x="83"
                       y={endY + 3}
                       textAnchor="middle"
                       className="text-[8px] font-black uppercase tracking-wider fill-white"
@@ -376,41 +431,46 @@ const WellboreVisualSchematic = ({
                   </g>
                 )}
 
-                {/* Upward Annular Flow Chevrons (Bottoms Up Indicator) */}
+                {/* Upward Annular Flow Chevrons */}
                 <path
-                  d={`M ${centerX + outerRadius - 8} ${startY + secHeight * 0.6} L ${centerX + outerRadius - 5} ${startY + secHeight * 0.6 - 4} L ${centerX + outerRadius - 2} ${startY + secHeight * 0.6}`}
+                  d={`M ${centerX + outerRadius - 9} ${startY + secHeight * 0.6} L ${centerX + outerRadius - 5} ${startY + secHeight * 0.6 - 5} L ${centerX + outerRadius - 1} ${startY + secHeight * 0.6}`}
                   stroke="#ffffff"
-                  strokeWidth="1.2"
+                  strokeWidth="1.5"
                   fill="none"
-                  opacity="0.6"
+                  opacity={isHovered ? 1.0 : 0.7}
                 />
 
-                {/* Section Tag Indicator on Right Side */}
-                <g className={`transition-opacity ${isHovered ? 'opacity-100 scale-105' : 'opacity-80'}`}>
+                {/* Synchronized Section Volume Tag on Right */}
+                <g className="transition-all duration-200">
+                  {/* Connecting Line to Tag */}
                   <line
                     x1={centerX + outerRadius + 6}
                     y1={startY + secHeight / 2}
-                    x2={centerX + outerRadius + 22}
+                    x2={centerX + outerRadius + 24}
                     y2={startY + secHeight / 2}
-                    stroke="#71717a"
-                    strokeWidth="1"
+                    stroke={isHovered ? "#38bdf8" : "#94a3b8"}
+                    strokeWidth={isHovered ? 2.5 : 1}
                   />
+
+                  {/* Volume Tag Card */}
                   <rect
-                    x={centerX + outerRadius + 24}
-                    y={startY + secHeight / 2 - 12}
-                    width={128}
-                    height={25}
-                    rx={7}
-                    fill={isHovered ? "#27272a" : "#18181b"}
-                    stroke={isHovered ? '#c41230' : (isCasing ? '#64748b' : '#8c6239')}
-                    strokeWidth={isHovered ? 1.5 : 1}
+                    x={centerX + outerRadius + 26}
+                    y={startY + secHeight / 2 - 14}
+                    width={140}
+                    height={28}
+                    rx={8}
+                    fill={isHovered ? "#0369a1" : "#1e293b"}
+                    stroke={isHovered ? '#38bdf8' : (isCasing ? '#64748b' : '#b48050')}
+                    strokeWidth={isHovered ? 2 : 1}
+                    filter={isHovered ? "url(#spotlightGlow)" : "none"}
+                    className="transition-colors"
                   />
                   <text
-                    x={centerX + outerRadius + 30}
+                    x={centerX + outerRadius + 34}
                     y={startY + secHeight / 2 + 4}
-                    className="text-[9px] font-bold fill-zinc-200"
+                    className="text-[10px] font-black fill-white select-none"
                   >
-                    {isCasing ? 'Csg' : 'OH'} {sec.diameter}": <tspan className="fill-white font-black">{formatVol(sec.volumeM3, sec.volumeBbl)} {volUnit}</tspan>
+                    {isCasing ? 'Csg' : 'OH'} {sec.diameter}": <tspan className={`${isHovered ? 'fill-yellow-300 font-black text-[11px]' : 'fill-white font-black'}`}>{formatVol(sec.volumeM3, sec.volumeBbl)} {volUnit}</tspan>
                   </text>
                 </g>
               </g>
@@ -438,6 +498,8 @@ const WellboreVisualSchematic = ({
               width={pipeOuterRadius * 2}
               height={wellHeight}
               fill="url(#dpSteel)"
+              stroke={activeHover?.type === 'drillpipe' ? '#ffffff' : 'none'}
+              strokeWidth={1}
             />
 
             {/* Inner Pipe Bore with Mud stream */}
@@ -451,33 +513,33 @@ const WellboreVisualSchematic = ({
 
             {/* Downward flow arrows in drillpipe */}
             <path
-              d={`M ${centerX - 2} ${topSurfaceY + 45} L ${centerX} ${topSurfaceY + 49} L ${centerX + 2} ${topSurfaceY + 45}`}
+              d={`M ${centerX - 2} ${topSurfaceY + 50} L ${centerX} ${topSurfaceY + 54} L ${centerX + 2} ${topSurfaceY + 50}`}
               stroke="#ffffff"
-              strokeWidth="1.2"
+              strokeWidth="1.4"
               fill="none"
-              opacity="0.8"
+              opacity="0.9"
             />
             <path
-              d={`M ${centerX - 2} ${topSurfaceY + 160} L ${centerX} ${topSurfaceY + 164} L ${centerX + 2} ${topSurfaceY + 160}`}
+              d={`M ${centerX - 2} ${topSurfaceY + 180} L ${centerX} ${topSurfaceY + 184} L ${centerX + 2} ${topSurfaceY + 180}`}
               stroke="#ffffff"
-              strokeWidth="1.2"
+              strokeWidth="1.4"
               fill="none"
-              opacity="0.8"
+              opacity="0.9"
             />
             <path
-              d={`M ${centerX - 2} ${topSurfaceY + 280} L ${centerX} ${topSurfaceY + 284} L ${centerX + 2} ${topSurfaceY + 280}`}
+              d={`M ${centerX - 2} ${topSurfaceY + 310} L ${centerX} ${topSurfaceY + 314} L ${centerX + 2} ${topSurfaceY + 310}`}
               stroke="#ffffff"
-              strokeWidth="1.2"
+              strokeWidth="1.4"
               fill="none"
-              opacity="0.8"
+              opacity="0.9"
             />
 
-            {/* Drill Bit Representation at Bottom */}
+            {/* Drill Bit at Bottom */}
             <polygon
               points={`${centerX - pipeOuterRadius - 4},${bottomWellY} ${centerX + pipeOuterRadius + 4},${bottomWellY} ${centerX + pipeOuterRadius + 1},${bottomWellY + 9} ${centerX - pipeOuterRadius - 1},${bottomWellY + 9}`}
               fill="#c41230"
               stroke="#ffffff"
-              strokeWidth="0.8"
+              strokeWidth="1"
             />
             {/* Jet Nozzles */}
             <circle cx={centerX - 5} cy={bottomWellY + 7} r={1.5} fill="#ffffff" />
@@ -487,37 +549,46 @@ const WellboreVisualSchematic = ({
         </svg>
       </div>
 
-      {/* Interactive Tooltip Card / Element Inspector */}
-      <div className="min-h-[76px] mt-2 p-3.5 bg-zinc-800/80 rounded-2xl border border-zinc-700/60 backdrop-blur-sm transition-all flex items-center">
-        {hoveredElement ? (
-          <div className="w-full flex items-center justify-between">
+      {/* High-Visibility Interactive Tooltip / Element Inspector */}
+      <div className={`min-h-[82px] mt-3 p-4 rounded-2xl border-2 transition-all duration-200 flex items-center shadow-lg ${
+        activeHover
+          ? 'bg-gradient-to-r from-slate-800 via-slate-850 to-slate-800 border-sky-400/80 shadow-sky-950/40'
+          : 'bg-slate-800/80 border-slate-700/80 shadow-inner'
+      }`}>
+        {activeHover ? (
+          <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-halliburton-red"></span>
-                <span className="text-[11px] font-black uppercase tracking-wider text-white">
-                  {hoveredElement.title}
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-400 animate-ping"></span>
+                <span className="text-[12px] font-black uppercase tracking-wider text-white">
+                  {activeHover.title}
                 </span>
+                {pinnedIndex !== null && (
+                  <span className="text-[8px] font-black uppercase bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded">
+                    Fijado
+                  </span>
+                )}
               </div>
-              <p className="text-[10px] text-zinc-400 mt-0.5 font-medium">
-                {hoveredElement.detail}
-                {hoveredElement.capacity ? ` • Cap: ${hoveredElement.capacity}` : ''}
+              <p className="text-[11px] text-slate-300 mt-0.5 font-medium">
+                {activeHover.detail}
+                {activeHover.capacity ? ` • Capacidad: ${activeHover.capacity}` : ''}
               </p>
             </div>
-            <div className="text-right pl-3">
-              <span className="text-lg font-black text-white italic">
-                {formatVol(hoveredElement.volM3, hoveredElement.volBbl)} {volUnit}
+            <div className="text-left sm:text-right pl-0 sm:pl-4 shrink-0 flex sm:flex-col items-baseline sm:items-end justify-between">
+              <span className="text-2xl md:text-3xl font-black text-white italic tracking-tight drop-shadow">
+                {formatVol(activeHover.volM3, activeHover.volBbl)} {volUnit}
               </span>
-              {hoveredElement.pct && (
-                <span className="block text-[10px] font-bold text-halliburton-red">
-                  {hoveredElement.pct}% {lang === 'es' ? 'del total' : 'of total'}
+              {activeHover.pct && (
+                <span className="block text-[11px] font-black text-sky-400 tracking-wide">
+                  {activeHover.pct}% {lang === 'es' ? 'del anular' : 'of annular'}
                 </span>
               )}
             </div>
           </div>
         ) : (
-          <div className="w-full flex items-center justify-center gap-2 text-zinc-500 text-[10px] font-bold uppercase tracking-widest text-center">
-            <Icon name="info" size={14} className="text-zinc-500 shrink-0" />
-            <span>{lang === 'es' ? 'Pase el cursor sobre el pozo, sarta o piletas para inspeccionar volúmenes' : 'Hover over wellbore, pipe or pits to inspect section volumes'}</span>
+          <div className="w-full flex items-center justify-center gap-2 text-slate-400 text-[11px] font-bold uppercase tracking-widest text-center">
+            <Icon name="info" size={16} className="text-sky-400 shrink-0" />
+            <span>{lang === 'es' ? 'Posicione el cursor sobre cualquier sección anular, sarta o piletas para resaltar e inspeccionar su volumen exacto' : 'Hover over any annular section, string or pits to spotlight and inspect its exact volume'}</span>
           </div>
         )}
       </div>

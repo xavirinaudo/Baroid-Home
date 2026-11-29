@@ -94,6 +94,12 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
   // Evaluate table
   const evaluation = evaluateTripSheet(rows, config.tankCalibLcm);
 
+  // Summary Metrics for KPI Pills
+  const totalStands = evaluation.rows.length;
+  const totalMeters = Math.round(evaluation.rows.reduce((sum, r) => sum + (Number(r.lengthPulled) || 0), 0) * 10) / 10;
+  const totalTheoL = Math.round(evaluation.rows.reduce((sum, r) => sum + (Number(r.theoreticalVolL) || 0), 0));
+  const totalRealL = Math.round(evaluation.rows.reduce((sum, r) => sum + (Number(r.realVolL) || 0), 0));
+
   const handleAddStand = () => {
     const lastRow = rows[rows.length - 1];
     const prevDepth = lastRow ? Number(lastRow.depth) : Number(config.initialDepth);
@@ -379,6 +385,85 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
         </div>
       </div>
 
+      {/* Real-time Tripping KPI Summary Viñetas */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {/* 1. Stands Pulled */}
+        <div className="bg-white dark:bg-slate-800/60 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between text-zinc-400">
+            <span className="text-[10px] font-black uppercase tracking-wider">{t.tripSummaryStands}</span>
+            <Icon name="layers" size={14} className="text-halliburton-red" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-black italic text-zinc-900 dark:text-white">{totalStands}</span>
+            <span className="text-xs text-zinc-400 font-bold uppercase">{lang === 'es' ? 'ling.' : 'stds'}</span>
+          </div>
+        </div>
+
+        {/* 2. Total Meters */}
+        <div className="bg-white dark:bg-slate-800/60 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between text-zinc-400">
+            <span className="text-[10px] font-black uppercase tracking-wider">{t.tripSummaryMeters}</span>
+            <Icon name="arrow-up" size={14} className="text-blue-500" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-black italic text-zinc-900 dark:text-white">{totalMeters}</span>
+            <span className="text-xs text-zinc-400 font-bold uppercase">m</span>
+          </div>
+        </div>
+
+        {/* 3. Theoretical Cumulative */}
+        <div className="bg-white dark:bg-slate-800/60 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between text-zinc-400">
+            <span className="text-[10px] font-black uppercase tracking-wider">{t.tripSummaryTheo}</span>
+            <Icon name="clipboard-check" size={14} className="text-indigo-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-black italic text-zinc-900 dark:text-white">{totalTheoL}</span>
+            <span className="text-xs text-zinc-400 font-bold uppercase">L</span>
+          </div>
+        </div>
+
+        {/* 4. Real Cumulative */}
+        <div className="bg-white dark:bg-slate-800/60 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between text-zinc-400">
+            <span className="text-[10px] font-black uppercase tracking-wider">{t.tripSummaryReal}</span>
+            <Icon name="droplets" size={14} className="text-cyan-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className="text-2xl font-black italic text-zinc-900 dark:text-white">{totalRealL}</span>
+            <span className="text-xs text-zinc-400 font-bold uppercase">L</span>
+          </div>
+        </div>
+
+        {/* 5. Cumulative Deviation with status indicator */}
+        <div className={`p-4 rounded-2xl border shadow-sm flex flex-col justify-between col-span-2 sm:col-span-1 ${
+          evaluation.overallStatus === 'kick_warning'
+            ? 'bg-red-500/10 border-red-500/30'
+            : evaluation.overallStatus === 'loss_warning'
+            ? 'bg-amber-500/10 border-amber-500/30'
+            : 'bg-emerald-500/10 border-emerald-500/30'
+        }`}>
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{t.tripDeviation}</span>
+            <span className={`w-2.5 h-2.5 rounded-full ${
+              evaluation.overallStatus === 'kick_warning'
+                ? 'bg-red-500 animate-pulse'
+                : evaluation.overallStatus === 'loss_warning'
+                ? 'bg-amber-500'
+                : 'bg-emerald-500'
+            }`}></span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-1">
+            <span className={`text-2xl font-black italic ${
+              evaluation.accumDiffL < -150 ? 'text-red-500' : evaluation.accumDiffL > 150 ? 'text-amber-500' : 'text-emerald-500'
+            }`}>
+              {evaluation.accumDiffL > 0 ? `+${evaluation.accumDiffL}` : evaluation.accumDiffL}
+            </span>
+            <span className="text-xs text-zinc-400 font-bold uppercase">L</span>
+          </div>
+        </div>
+      </div>
+
       {/* Main Table: Trip Sheet Rows */}
       <div className="bg-white dark:bg-slate-800/40 p-6 lg:p-8 rounded-[3.5rem] card-shadow border border-zinc-200 dark:border-zinc-800/50 space-y-4">
         <div className="flex items-center justify-between">
@@ -435,26 +520,26 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
                         isKick ? 'bg-red-500/5' : isLoss ? 'bg-amber-500/5' : ''
                       }`}
                     >
-                      <td className="py-3 px-3 text-center text-zinc-400 font-mono">
+                      <td className="py-3.5 px-3 text-center text-zinc-400 font-mono text-sm">
                         {row.standNumber}
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3.5 px-3">
                         <input
                           type="number"
                           step="0.1"
                           value={row.depth}
                           onChange={e => handleUpdateRow(idx, 'depth', e.target.value)}
                           onKeyDown={handleKeyDownEnterNext}
-                          className="w-20 input-style py-1 px-2 text-xs font-bold text-center"
+                          className="w-24 input-style py-1.5 px-2.5 text-sm font-bold text-center"
                         />
                       </td>
-                      <td className="py-3 px-3 text-zinc-600 dark:text-zinc-300">
+                      <td className="py-3.5 px-3 text-sm font-bold text-zinc-600 dark:text-zinc-300">
                         {row.lengthPulled} m
                       </td>
-                      <td className="py-3 px-3 text-right text-zinc-500 dark:text-zinc-400 font-mono">
+                      <td className="py-3.5 px-3 text-right text-sm text-zinc-500 dark:text-zinc-400 font-mono">
                         {row.theoreticalVolL} L
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3.5 px-3">
                         <div className="flex items-center gap-1.5">
                           <input
                             type="number"
@@ -462,17 +547,17 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
                             value={row.tankLevelCm}
                             onChange={e => handleUpdateRow(idx, 'tankLevelCm', e.target.value)}
                             onKeyDown={handleKeyDownEnterNext}
-                            className="w-20 input-style py-1 px-2 text-xs font-black text-center text-zinc-900 dark:text-white"
+                            className="w-24 input-style py-1.5 px-2.5 text-sm font-black text-center text-zinc-900 dark:text-white"
                           />
-                          <span className="text-[10px] text-zinc-400">cm</span>
+                          <span className="text-[11px] font-bold text-zinc-400">cm</span>
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-right font-black italic text-zinc-900 dark:text-white">
+                      <td className="py-3.5 px-3 text-right font-black italic text-sm text-zinc-900 dark:text-white">
                         {row.realVolL} L
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3.5 px-3 text-right">
                         <span
-                          className={`font-mono font-black ${
+                          className={`font-mono text-sm font-black ${
                             row.diffL < -5
                               ? 'text-red-500'
                               : row.diffL > 5
@@ -483,9 +568,9 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
                           {row.diffL > 0 ? `+${row.diffL}` : row.diffL} L
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3.5 px-3 text-right">
                         <span
-                          className={`text-sm font-black italic ${
+                          className={`text-base font-black italic ${
                             row.accumDiffL < -150
                               ? 'text-red-500'
                               : row.accumDiffL > 150
@@ -496,29 +581,29 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
                           {row.accumDiffL > 0 ? `+${row.accumDiffL}` : row.accumDiffL} L
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-center">
+                      <td className="py-3.5 px-3 text-center">
                         {isKick ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-red-500 text-white animate-pulse">
-                            <Icon name="alert-triangle" size={10} /> INFLUJO
+                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-red-500 text-white animate-pulse shadow-sm">
+                            <Icon name="alert-triangle" size={11} /> {t.tripBadgeKick || 'INFLUJO'}
                           </span>
                         ) : isLoss ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500 text-zinc-950">
-                            <Icon name="alert-circle" size={10} /> PÉRDIDA
+                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500 text-zinc-950 shadow-sm">
+                            <Icon name="alert-circle" size={11} /> {t.tripBadgeLoss || 'PÉRDIDA'}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-500">
-                            <Icon name="check" size={10} /> ESTABLE
+                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                            <Icon name="check" size={11} /> {t.tripBadgeOk || 'ESTABLE'}
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-center">
+                      <td className="py-3.5 px-3 text-center">
                         <button
                           type="button"
                           onClick={() => handleDeleteRow(idx)}
-                          className="text-zinc-400 hover:text-red-500 transition-colors p-1"
+                          className="text-zinc-400 hover:text-red-500 transition-colors p-1.5 rounded-lg hover:bg-red-500/10"
                           title={t.tripDeleteStand}
                         >
-                          <Icon name="x" size={14} />
+                          <Icon name="x" size={15} />
                         </button>
                       </td>
                     </tr>

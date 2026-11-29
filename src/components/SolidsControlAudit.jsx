@@ -7,7 +7,7 @@ import { handleKeyDownEnterNext } from '../utils/keyboardNavigation';
 const STORAGE_KEY = 'baroid_solids_audit_v1';
 
 const defaultAuditState = {
-  equipmentType: 'centrifuge', // 'centrifuge', 'desilter', 'desander', 'shaker'
+  equipmentType: 'shaker', // 'shaker', 'desander', 'desilter', 'centrifuge'
   bitDiameterIn: '8.5',
   ropMh: '25',
   dischargeFlowLmin: '18',
@@ -49,20 +49,30 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
 
   const getEquipmentName = (type) => {
     switch (type) {
-      case 'centrifuge': return t.solidsEquipCentrifuge;
-      case 'desilter': return t.solidsEquipDesilter;
-      case 'desander': return t.solidsEquipDesander;
-      case 'shaker': return t.solidsEquipShaker;
+      case 'shaker': return t.solidsSeq1 || t.solidsEquipShaker;
+      case 'desander': return t.solidsSeq2 || t.solidsEquipDesander;
+      case 'desilter': return t.solidsSeq3 || t.solidsEquipDesilter;
+      case 'centrifuge': return t.solidsSeq4 || t.solidsEquipCentrifuge;
       default: return type;
     }
   };
 
   const getRecommendation = () => {
     switch (state.equipmentType) {
-      case 'centrifuge': return t.solidsRecCentrifuge;
-      case 'desilter': return t.solidsRecDesilter;
-      case 'desander': return t.solidsRecDesander;
       case 'shaker': return t.solidsRecShaker;
+      case 'desander': return t.solidsRecDesander;
+      case 'desilter': return t.solidsRecDesilter;
+      case 'centrifuge': return t.solidsRecCentrifuge;
+      default: return '';
+    }
+  };
+
+  const getEquipmentChecklist = () => {
+    switch (state.equipmentType) {
+      case 'shaker': return t.solidsChecklistShaker;
+      case 'desander': return t.solidsChecklistDesander;
+      case 'desilter': return t.solidsChecklistDesilter;
+      case 'centrifuge': return t.solidsChecklistCentrifuge;
       default: return '';
     }
   };
@@ -86,25 +96,25 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
           </h4>
         </div>
 
-        {/* Equipment Selector Pills */}
-        <div className="grid grid-cols-2 gap-2">
+        {/* Equipment Selector Pills (1 to 4 sequential surface active system flow) */}
+        <div className="grid grid-cols-2 gap-2.5">
           {[
-            { id: 'centrifuge', label: t.solidsEquipCentrifuge, icon: 'refresh-cw' },
-            { id: 'shaker', label: t.solidsEquipShaker, icon: 'layers' },
-            { id: 'desilter', label: t.solidsEquipDesilter, icon: 'zap' },
-            { id: 'desander', label: t.solidsEquipDesander, icon: 'sliders' }
+            { id: 'shaker', label: t.solidsSeq1 || t.solidsEquipShaker, icon: 'layers' },
+            { id: 'desander', label: t.solidsSeq2 || t.solidsEquipDesander, icon: 'sliders' },
+            { id: 'desilter', label: t.solidsSeq3 || t.solidsEquipDesilter, icon: 'zap' },
+            { id: 'centrifuge', label: t.solidsSeq4 || t.solidsEquipCentrifuge, icon: 'refresh-cw' }
           ].map(eq => (
             <button
               key={eq.id}
               type="button"
               onClick={() => setState({ ...state, equipmentType: eq.id })}
-              className={`p-3 rounded-2xl text-left border transition-all flex items-center gap-2.5 ${
+              className={`p-3.5 rounded-2xl text-left border transition-all flex items-center gap-2.5 ${
                 state.equipmentType === eq.id
-                  ? 'bg-zinc-900 text-white border-zinc-900 shadow-lg dark:bg-white dark:text-zinc-950'
-                  : 'bg-zinc-50 dark:bg-zinc-900/50 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800 hover:border-halliburton-red'
+                  ? 'bg-zinc-900 text-white border-halliburton-red shadow-lg ring-2 ring-halliburton-red/30 dark:bg-white dark:text-zinc-950'
+                  : 'bg-zinc-50 dark:bg-slate-900/50 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800 hover:border-halliburton-red/50 hover:bg-zinc-100 dark:hover:bg-slate-800/60'
               }`}
             >
-              <Icon name={eq.icon} size={14} className={state.equipmentType === eq.id ? 'text-halliburton-red' : ''} />
+              <Icon name={eq.icon} size={15} className={state.equipmentType === eq.id ? 'text-halliburton-red' : ''} />
               <span className="text-[10px] font-black uppercase tracking-wider leading-tight">{eq.label}</span>
             </button>
           ))}
@@ -181,7 +191,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
                   value={state.dischargeDensityGcm3}
                   onChange={e => setState({ ...state, dischargeDensityGcm3: e.target.value })}
                   onKeyDown={handleKeyDownEnterNext}
-                  className="w-full input-style text-sm font-bold"
+                  className="w-full input-style text-base font-bold"
                   placeholder="2.15"
                 />
               </div>
@@ -197,7 +207,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
                   value={state.retortSolidsPct}
                   onChange={e => setState({ ...state, retortSolidsPct: e.target.value })}
                   onKeyDown={handleKeyDownEnterNext}
-                  className="w-full input-style text-sm font-bold"
+                  className="w-full input-style text-base font-bold"
                   placeholder="48"
                 />
               </div>
@@ -208,9 +218,12 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
 
       {/* Right Column: KPI Metrics, Gauges & Diagnostic (7 cols) */}
       <div className="lg:col-span-7 space-y-6">
-        {/* Main Efficiency Highlight Card */}
-        <div className="bg-zinc-900 rounded-[3.5rem] p-8 lg:p-10 text-white border border-zinc-800 shadow-2xl relative overflow-hidden flex flex-col justify-between">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-zinc-800 pb-5 mb-6">
+        {/* Main Efficiency Highlight Card with Luminous Executive Gradient */}
+        <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-zinc-950 rounded-[3.5rem] p-8 lg:p-10 text-white border border-slate-700/60 shadow-2xl relative overflow-hidden flex flex-col justify-between">
+          {/* Subtle Ambient Radial Glow */}
+          <div className="absolute -top-24 -right-24 w-64 h-64 bg-red-600/10 rounded-full blur-3xl pointer-events-none"></div>
+
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-5 mb-6 relative z-10">
             <div>
               <span className="text-[10px] font-black uppercase tracking-[0.25em] text-zinc-400 block">
                 {t.solidsAuditTitle} • {getEquipmentName(state.equipmentType)}
@@ -240,7 +253,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
           </div>
 
           {/* Efficiency Number & Progress Meter */}
-          <div className="space-y-4 my-2">
+          <div className="space-y-4 my-2 relative z-10">
             <div className="flex items-baseline gap-3">
               <span
                 className={`text-6xl md:text-8xl font-black italic tracking-tighter ${
@@ -249,13 +262,13 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
               >
                 {efficiencyPct.toFixed(1)}%
               </span>
-              <span className="text-zinc-500 text-sm font-bold uppercase tracking-widest">
-                {lang === 'es' ? 'de remoción teórica' : 'theoretical removal'}
+              <span className="text-zinc-400 text-sm font-bold uppercase tracking-widest">
+                {t.solidsTheoreticalRemoval || (lang === 'es' ? 'de remoción teórica' : 'theoretical removal')}
               </span>
             </div>
 
             {/* Custom Progress Bar */}
-            <div className="w-full h-4 bg-zinc-800 rounded-full overflow-hidden p-0.5 border border-zinc-700/60">
+            <div className="w-full h-4 bg-slate-800/80 rounded-full overflow-hidden p-0.5 border border-slate-700/60">
               <div
                 className={`h-full rounded-full transition-all duration-500 ${
                   isOptimal
@@ -270,27 +283,27 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
           </div>
 
           {/* Key Solids Mass Comparison */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 pt-6 border-t border-zinc-800 text-xs">
-            <div className="p-4 bg-zinc-800/60 rounded-2xl border border-zinc-700/60">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 pt-6 border-t border-slate-700/60 text-xs relative z-10">
+            <div className="p-4 bg-slate-800/60 rounded-2xl border border-slate-700/60">
               <span className="text-[9px] font-black uppercase tracking-wider text-zinc-400 block mb-1">
                 {t.solidsGenPerHour}
               </span>
-              <span className="text-2xl font-black italic text-zinc-200">
+              <span className="text-2xl font-black italic text-zinc-100">
                 {auditResult.rock.massKgh.toFixed(1)} kg/h
               </span>
-              <span className="block text-[10px] text-zinc-500 font-bold mt-0.5">
-                Volumen: {(auditResult.rock.volumeM3h * 1000).toFixed(1)} L/h
+              <span className="block text-[10px] text-zinc-400 font-bold mt-0.5">
+                {t.solidsHourlyVolume || 'Volumen'}: {(auditResult.rock.volumeM3h * 1000).toFixed(1)} L/h
               </span>
             </div>
 
-            <div className="p-4 bg-zinc-800/60 rounded-2xl border border-zinc-700/60">
+            <div className="p-4 bg-slate-800/60 rounded-2xl border border-slate-700/60">
               <span className="text-[9px] font-black uppercase tracking-wider text-halliburton-red block mb-1">
                 {t.solidsDiscardedPerHour}
               </span>
               <span className="text-2xl font-black italic text-halliburton-red">
                 {auditResult.discharge.drySolidsKgh.toFixed(1)} kg/h
               </span>
-              <span className="block text-[10px] text-zinc-500 font-bold mt-0.5">
+              <span className="block text-[10px] text-zinc-400 font-bold mt-0.5">
                 {t.solidsHourlyMass}: {auditResult.discharge.totalMassKgh.toFixed(1)} kg/h
               </span>
             </div>
@@ -299,7 +312,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
 
         {/* Mud Waste & Operational Diagnostic Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Card: Useful Mud Wasted */}
+          {/* Card: Useful Fluid Wasted */}
           <div className="p-6 bg-white dark:bg-slate-800/40 rounded-[2.5rem] border border-zinc-200 dark:border-zinc-800 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -320,14 +333,14 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
             </div>
 
             <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 text-[10px] text-zinc-400 font-bold">
-              <span>{lang === 'es' ? 'Fase líquida/lodo descartada con los cortes' : 'Liquid phase discarded with cuttings'}</span>
+              <span>{t.solidsLiquidWastedSub || (lang === 'es' ? 'Fase líquida descartada con los recortes' : 'Liquid phase discarded with cuttings')}</span>
             </div>
           </div>
 
-          {/* Card: Equipment Operational Recommendation */}
+          {/* Card: Equipment Operational Recommendation & Checklist */}
           <div className="p-6 bg-white dark:bg-slate-800/40 rounded-[2.5rem] border border-zinc-200 dark:border-zinc-800 shadow-xl flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
                 <span className="text-[10px] font-black uppercase tracking-[0.25em] text-halliburton-red">
                   {t.solidsDiagnosticTitle}
                 </span>
@@ -336,11 +349,26 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
               <p className="text-xs font-bold text-zinc-700 dark:text-zinc-300 leading-relaxed">
                 {getRecommendation()}
               </p>
+
+              {/* Viñeta: Operational Control Point */}
+              <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-start gap-2.5">
+                <Icon name="check-circle" size={14} className="text-amber-500 shrink-0 mt-0.5" />
+                <div>
+                  <span className="text-[9px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 block mb-0.5">
+                    {t.solidsChecklistTitle}
+                  </span>
+                  <p className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300 leading-snug">
+                    {getEquipmentChecklist()}
+                  </p>
+                </div>
+              </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 text-[10px] font-bold text-zinc-400 flex items-center gap-1.5">
-              <Icon name="check-circle" size={12} className="text-emerald-500" />
-              <span>Baroid Control Point • API RP 13C Standard</span>
+            <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 text-[10px] font-bold text-zinc-400 flex items-center justify-between">
+              <span>Baroid Control Point • API RP 13C</span>
+              <span className="text-emerald-500 flex items-center gap-1 font-black">
+                <Icon name="shield-check" size={12} /> QC PASS
+              </span>
             </div>
           </div>
         </div>
