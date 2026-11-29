@@ -40,15 +40,15 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
   };
   const [activeSubTab, setActiveSubTab] = useState(() => {
     try {
-      return localStorage.getItem('baroid_fluid_calc_active_subtab') || 'conv';
+      return localStorage.getItem('baroid_fluid_calc_active_subtab_v2') || 'rheology';
     } catch (e) {
-      return 'conv';
+      return 'rheology';
     }
   });
 
   useEffect(() => {
     try {
-      localStorage.setItem('baroid_fluid_calc_active_subtab', activeSubTab);
+      localStorage.setItem('baroid_fluid_calc_active_subtab_v2', activeSubTab);
     } catch (e) {}
   }, [activeSubTab]);
 
@@ -233,23 +233,23 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
   const [tabsConfig, setTabsConfig] = useState(() => {
     const DEFAULT_TABS = [
-      { id: 'conv', label: 'Conversor de Unidades', icon: 'repeat', visible: true },
       { id: 'volumetrics', label: 'Volúmenes de Pozo & Bomba', icon: 'cylinder', visible: true },
-      { id: 'trip_sheet', label: 'Planilla de Llenado (Trip Tank)', icon: 'clipboard-list', visible: true },
-      { id: 'solids_audit', label: 'Control de Sólidos', icon: 'filter', visible: true },
-      { id: 'barite', label: 'Ajuste de Densidad', icon: 'arrow-up-circle', visible: true },
       { id: 'mixing', label: 'Mezcla (Balance Masa)', icon: 'blend', visible: true },
-      { id: 'slug', label: 'Píldoras (Slugs)', icon: 'flask-conical', visible: true },
-      { id: 'fit', label: 'Integridad (FIT)', icon: 'shield-check', visible: true },
       { id: 'rheology', label: 'Perfil Reológico', icon: 'trending-up', visible: true },
+      { id: 'barite', label: 'Ajuste de Densidad', icon: 'arrow-up-circle', visible: true },
       { id: 'lgs_retort', label: 'Cálculo LGS y WPS', icon: 'percent', visible: true },
       { id: 'wps_adjust', label: 'Ajuste de WPS', icon: 'zap', visible: true },
-      { id: 'lgs', label: 'Dilución LGS', icon: 'sliders', visible: true },
       { id: 'owr', label: 'Relación Aceite/Agua', icon: 'droplets', visible: true },
+      { id: 'lgs', label: 'Dilución LGS', icon: 'sliders', visible: true },
+      { id: 'slug', label: 'Píldoras (Slugs)', icon: 'flask-conical', visible: true },
+      { id: 'trip_sheet', label: 'Planilla de Llenado (Trip Tank)', icon: 'clipboard-list', visible: true },
+      { id: 'solids_audit', label: 'Control de Sólidos', icon: 'filter', visible: true },
+      { id: 'fit', label: 'Integridad (FIT)', icon: 'shield-check', visible: true },
       { id: 'eng', label: 'Hidrostática & Capacidad', icon: 'droplet', visible: true },
-      { id: 'pfmf', label: 'Pf/Mf & Tratamiento', icon: 'beaker', visible: true }
+      { id: 'pfmf', label: 'Pf/Mf & Tratamiento', icon: 'beaker', visible: true },
+      { id: 'conv', label: 'Conversor de Unidades', icon: 'repeat', visible: true }
     ];
-    const saved = localStorage.getItem('baroid_calc_tabs_v9');
+    const saved = localStorage.getItem('baroid_calc_tabs_v10');
     if (!saved) return DEFAULT_TABS;
     try {
       const parsed = JSON.parse(saved).filter(t => t.id !== 'formulation');
@@ -270,7 +270,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
   }, [treatmentConfig]);
 
   useEffect(() => {
-    localStorage.setItem('baroid_calc_tabs_v9', JSON.stringify(tabsConfig));
+    localStorage.setItem('baroid_calc_tabs_v10', JSON.stringify(tabsConfig));
   }, [tabsConfig]);
 
   // Special Hybrid Units for Mixing and Barite
