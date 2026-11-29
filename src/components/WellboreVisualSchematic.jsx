@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Icon from './Icon';
 import { CONSTANTS } from '../utils/volumetricEngine';
+import { translations } from '../data/translations';
 
 /**
  * Interactive Didactic Wellbore Visual Cross-Section (SVG)
@@ -18,6 +19,7 @@ const WellboreVisualSchematic = ({
   lang = 'es',
   unitMode = 'metric'
 }) => {
+  const t = translations[lang] || translations['es'];
   const [hoveredElement, setHoveredElement] = useState(null);
   const [pinnedIndex, setPinnedIndex] = useState(null);
 
@@ -68,10 +70,10 @@ const WellboreVisualSchematic = ({
           <div className="w-3.5 h-3.5 rounded-full bg-halliburton-red animate-pulse shadow-md shadow-red-500/50"></div>
           <div>
             <span className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-300 block">
-              {lang === 'es' ? 'Visualización Didáctica' : 'Didactic Cross-Section'}
+              {t.volSchematicSub}
             </span>
             <h5 className="text-lg font-black italic text-white flex items-center gap-2 tracking-wide">
-              {lang === 'es' ? 'Perfil Hidráulico de Pozo' : 'Wellbore Hydraulics Profile'}
+              {t.volSchematicTitle}
             </h5>
           </div>
         </div>
@@ -79,13 +81,13 @@ const WellboreVisualSchematic = ({
         {/* Legend pills */}
         <div className="flex flex-wrap items-center gap-2 text-[9px] font-black uppercase tracking-wider">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600 shadow-sm">
-            <span className="w-2.5 h-2.5 rounded-full bg-slate-300 shadow-sm"></span> Casing
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-300 shadow-sm"></span> {t.volCasingLabel}
           </span>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600 shadow-sm">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#b48050] shadow-sm"></span> {lang === 'es' ? 'Hoyo Abierto' : 'Open Hole'}
+            <span className="w-2.5 h-2.5 rounded-full bg-[#b48050] shadow-sm"></span> {t.volOpenHoleLegend}
           </span>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/90 text-slate-200 border border-slate-600 shadow-sm">
-            <span className="w-2.5 h-2.5 rounded-full bg-halliburton-red shadow-sm"></span> {lang === 'es' ? 'Sondeo' : 'Drillpipe'}
+            <span className="w-2.5 h-2.5 rounded-full bg-halliburton-red shadow-sm"></span> {t.volDrillpipeLegend}
           </span>
         </div>
       </div>
@@ -201,12 +203,10 @@ const WellboreVisualSchematic = ({
             className="cursor-pointer transition-all"
             onMouseEnter={() => setHoveredElement({
               type: 'pits',
-              title: lang === 'es' ? 'Piletas de Superficie' : 'Surface Mud Pits',
+              title: t.volSurfacePitsTitle,
               volM3: volumetrics?.activeTotal?.pitsVolumeM3 || pitsVolumeM3,
               volBbl: volumetrics?.activeTotal?.pitsVolumeBbl || (pitsVolumeM3 * CONSTANTS.M3_TO_BBL),
-              detail: includePits
-                ? (lang === 'es' ? 'Piletas Activas en Circulación de Pozo' : 'Active Surface Circulating Pits')
-                : (lang === 'es' ? 'Piletas en Espera (Excluidas del Circuito)' : 'Pits in Standby (Excluded from Cycle)')
+              detail: includePits ? t.volPitsActiveDesc : t.volPitsStandbyDesc
             })}
             onMouseLeave={() => setHoveredElement(null)}
           >
@@ -238,7 +238,7 @@ const WellboreVisualSchematic = ({
               textAnchor="middle"
               className="text-[10px] font-black uppercase tracking-widest fill-white pointer-events-none drop-shadow"
             >
-              {includePits ? (lang === 'es' ? 'Piletas Activas' : 'Active Pits') : (lang === 'es' ? 'Piletas (Excluidas)' : 'Pits (Excluded)')}: {formatVol(volumetrics?.activeTotal?.pitsVolumeM3 || pitsVolumeM3, volumetrics?.activeTotal?.pitsVolumeBbl)} {volUnit}
+              {includePits ? t.volPitsActiveLabel : t.volPitsExcludedLabel}: {formatVol(volumetrics?.activeTotal?.pitsVolumeM3 || pitsVolumeM3, volumetrics?.activeTotal?.pitsVolumeBbl)} {volUnit}
             </text>
           </g>
 
@@ -263,13 +263,13 @@ const WellboreVisualSchematic = ({
                   index: i,
                   type: isCasing ? 'casing' : 'open_hole',
                   title: isCasing
-                    ? `${lang === 'es' ? 'Casing' : 'Casing'} ${sec.diameter}" (${sec.from} - ${sec.to} m)`
-                    : `${lang === 'es' ? 'Hoyo Abierto' : 'Open Hole'} ${sec.diameter}" (${sec.from} - ${sec.to} m)`,
+                    ? `${t.volCasingLabel} ${sec.diameter}" (${sec.from} - ${sec.to} m)`
+                    : `${t.volOpenHoleLegend} ${sec.diameter}" (${sec.from} - ${sec.to} m)`,
                   volM3: sec.volumeM3,
                   volBbl: sec.volumeBbl,
                   pct: sec.pctOfAnnular?.toFixed(1),
                   capacity: isMetric ? `${(sec.capacityM3_m * 1000).toFixed(2)} L/m` : `${sec.capacityBbl_ft.toFixed(4)} bbl/ft`,
-                  detail: `${lang === 'es' ? 'Tramo' : 'Interval'}: ${sec.from} a ${sec.to} m (${sec.length} m) | ${sec.pctOfAnnular?.toFixed(1)}% ${lang === 'es' ? 'del anular' : 'of annular'}`
+                  detail: `${t.volIntervalWord}: ${sec.from} a ${sec.to} m (${sec.length} m) | ${sec.pctOfAnnular?.toFixed(1)}% ${t.volOfAnnular}`
                 })}
                 onMouseLeave={() => setHoveredElement(null)}
               >
@@ -352,7 +352,7 @@ const WellboreVisualSchematic = ({
                         textAnchor="middle"
                         className={`text-[8px] font-black uppercase tracking-wider ${isHovered ? 'fill-white' : 'fill-slate-200'}`}
                       >
-                        {lang === 'es' ? 'Zap.' : 'Shoe'} {sec.to}m
+                        {t.volShoeAbbr} {sec.to}m
                       </text>
                     </g>
                   </g>
@@ -426,7 +426,7 @@ const WellboreVisualSchematic = ({
                       textAnchor="middle"
                       className="text-[8px] font-black uppercase tracking-wider fill-white"
                     >
-                      {lang === 'es' ? 'Fondo' : 'TD'} {td}m
+                      {t.volBottomAbbr} {td}m
                     </text>
                   </g>
                 )}
@@ -482,12 +482,12 @@ const WellboreVisualSchematic = ({
             className="cursor-pointer"
             onMouseEnter={() => setHoveredElement({
               type: 'drillpipe',
-              title: `${lang === 'es' ? 'Sarta Interior' : 'Drillpipe Interior'} (${dpOd}" OD x ${dpId}" ID)`,
+              title: `${t.volDrillpipeInterior} (${dpOd}" OD x ${dpId}" ID)`,
               volM3: volumetrics?.interior?.volumeM3,
               volBbl: volumetrics?.interior?.volumeBbl,
               pct: volumetrics?.interior?.percentage?.toFixed(1),
               capacity: isMetric ? `${(volumetrics?.interior?.capacityM3_m * 1000)?.toFixed(2)} L/m` : `${volumetrics?.interior?.capacityBbl_ft?.toFixed(4)} bbl/ft`,
-              detail: `${lang === 'es' ? 'Emboladas Sup-Trépano' : 'Surface to Bit Strokes'}: ${volumetrics?.interior?.strokes || '--'} (${volumetrics?.interior?.timeMin?.toFixed(1) || '--'} min)`
+              detail: `${t.volStrokesSurfaceToBit}: ${volumetrics?.interior?.strokes || '--'} (${volumetrics?.interior?.timeMin?.toFixed(1) || '--'} min)`
             })}
             onMouseLeave={() => setHoveredElement(null)}
           >
@@ -580,7 +580,7 @@ const WellboreVisualSchematic = ({
               </span>
               {activeHover.pct && (
                 <span className="block text-[11px] font-black text-sky-400 tracking-wide">
-                  {activeHover.pct}% {lang === 'es' ? 'del anular' : 'of annular'}
+                  {activeHover.pct}% {t.volOfAnnular}
                 </span>
               )}
             </div>
@@ -588,7 +588,7 @@ const WellboreVisualSchematic = ({
         ) : (
           <div className="w-full flex items-center justify-center gap-2 text-slate-400 text-[11px] font-bold uppercase tracking-widest text-center">
             <Icon name="info" size={16} className="text-sky-400 shrink-0" />
-            <span>{lang === 'es' ? 'Posicione el cursor sobre cualquier sección anular, sarta o piletas para resaltar e inspeccionar su volumen exacto' : 'Hover over any annular section, string or pits to spotlight and inspect its exact volume'}</span>
+            <span>{t.volSchematicHoverHint}</span>
           </div>
         )}
       </div>

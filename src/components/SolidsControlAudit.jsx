@@ -263,7 +263,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
                 {efficiencyPct.toFixed(1)}%
               </span>
               <span className="text-zinc-400 text-sm font-bold uppercase tracking-widest">
-                {t.solidsTheoreticalRemoval || (lang === 'es' ? 'de remoción teórica' : 'theoretical removal')}
+                {t.solidsTheoreticalRemoval}
               </span>
             </div>
 
@@ -333,7 +333,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
             </div>
 
             <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 text-[10px] text-zinc-400 font-bold">
-              <span>{t.solidsLiquidWastedSub || (lang === 'es' ? 'Fase líquida descartada con los recortes' : 'Liquid phase discarded with cuttings')}</span>
+              <span>{t.solidsLiquidWastedSub}</span>
             </div>
           </div>
 

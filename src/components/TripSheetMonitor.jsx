@@ -395,7 +395,7 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
           </div>
           <div className="mt-2 flex items-baseline gap-1">
             <span className="text-2xl font-black italic text-zinc-900 dark:text-white">{totalStands}</span>
-            <span className="text-xs text-zinc-400 font-bold uppercase">{lang === 'es' ? 'ling.' : 'stds'}</span>
+            <span className="text-xs text-zinc-400 font-bold uppercase">{t.tripUnitStands}</span>
           </div>
         </div>
 
@@ -469,7 +469,7 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
         <div className="flex items-center justify-between">
           <h4 className="text-[13px] font-black text-zinc-900 dark:text-white uppercase tracking-widest italic flex items-center gap-2">
             <Icon name="table" size={16} className="text-halliburton-red" />
-            {t.tripTableTitle} ({evaluation.rows.length} {lang === 'es' ? 'lingadas' : 'stands'})
+            {t.tripTableTitle} ({evaluation.rows.length} {t.tripStandsWord})
           </h4>
 
           <button
@@ -503,9 +503,7 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
               {evaluation.rows.length === 0 ? (
                 <tr>
                   <td colSpan="10" className="py-8 text-center text-zinc-400 text-xs">
-                    {lang === 'es'
-                      ? 'No hay lingadas registradas. Haga clic en "+ Agregar Lingada" para iniciar la maniobra.'
-                      : 'No stands recorded yet. Click "+ Add Stand" to start monitoring.'}
+                    {t.tripEmptyRowsMsg}
                   </td>
                 </tr>
               ) : (

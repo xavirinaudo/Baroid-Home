@@ -326,7 +326,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
                       <span className="text-[9px] font-black text-zinc-400 uppercase block mb-1">
-                        {lang === 'es' ? 'Desde (m)' : 'From (m)'}
+                        {t.volFromM}
                       </span>
                       <input
                         type="number"
@@ -339,7 +339,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
                     </div>
                     <div>
                       <span className="text-[9px] font-black text-zinc-400 uppercase block mb-1">
-                        {isLast ? (lang === 'es' ? 'Fondo (m)' : 'TD (m)') : (lang === 'es' ? 'Zapato (m)' : 'Shoe (m)')}
+                        {isLast ? t.volDepthTd : t.volDepthShoe}
                       </span>
                       <input
                         type="number"
@@ -386,10 +386,10 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
 
         {/* Section 3: Surface Pits & Pump Hydraulics with Unit Selectors */}
         <div className="space-y-4 pt-2 border-t border-zinc-100 dark:border-slate-700/60">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h4 className="text-[13px] font-black text-halliburton-red uppercase tracking-widest italic flex items-center gap-2">
               <Icon name="gauge" size={16} />
-              {t.volSurfacePits} & {lang === 'es' ? 'Bombas' : 'Pumps'}
+              {t.volSurfacePits} & {t.volPumps}
             </h4>
 
             {/* Toggle to include or exclude surface active volume */}
@@ -406,110 +406,132 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {/* Pits Volume */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest block">
-                  {t.volSurfacePits} ({volUnit})
-                </label>
-                <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${state.includePits ? 'bg-sky-500/10 text-sky-400' : 'bg-zinc-500/10 text-zinc-400'}`}>
-                  {state.includePits ? (lang === 'es' ? 'Activo' : 'Active') : 'Standby'}
-                </span>
-              </div>
-              <input
-                type="number"
-                step="0.5"
-                value={state.pitsVolumeM3}
-                onChange={e => setState({ ...state, pitsVolumeM3: e.target.value })}
-                onKeyDown={handleKeyDownEnterNext}
-                className={`w-full input-style text-base font-bold ${!state.includePits ? 'opacity-60 border-dashed' : ''}`}
-                placeholder="45.0"
-              />
-            </div>
+          <div className="space-y-3">
+            {/* Pits Volume Row */}
+            <div className={`p-4 rounded-2xl border transition-all ${
+              state.includePits
+                ? 'bg-sky-500/5 dark:bg-sky-500/10 border-sky-500/30'
+                : 'bg-zinc-50 dark:bg-slate-900/40 border-zinc-200 dark:border-slate-700/60 opacity-70'
+            }`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className={`p-2 rounded-xl shrink-0 ${state.includePits ? 'bg-sky-500/20 text-sky-400' : 'bg-zinc-200 dark:bg-slate-700 text-zinc-400'}`}>
+                    <Icon name="droplets" size={18} />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500 dark:text-zinc-400 block">
+                      {t.volSurfacePits} ({volUnit})
+                    </span>
+                    <span className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
+                      {state.includePits ? t.volPitsInCircuit : t.volPitsStandby}
+                    </span>
+                  </div>
+                </div>
 
-            {/* Pump Flow Rate with Unit Toggle (gpm / L/min) */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest block">
-                  {t.volPumpRate}
-                </label>
-                <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-lg p-0.5 shadow-inner">
-                  <button
-                    type="button"
-                    onClick={() => handleTogglePumpRateUnit('gpm')}
-                    className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
-                      state.pumpRateUnit === 'gpm'
-                        ? 'bg-halliburton-red text-white shadow-sm'
-                        : 'text-zinc-600 dark:text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    gpm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleTogglePumpRateUnit('l_min')}
-                    className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
-                      state.pumpRateUnit === 'l_min'
-                        ? 'bg-halliburton-red text-white shadow-sm'
-                        : 'text-zinc-600 dark:text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    L/min
-                  </button>
+                <div className="flex items-center gap-2 self-end sm:self-auto">
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={state.pitsVolumeM3}
+                    onChange={e => setState({ ...state, pitsVolumeM3: e.target.value })}
+                    onKeyDown={handleKeyDownEnterNext}
+                    className="w-28 input-style py-1.5 px-3 text-base font-black text-center"
+                    placeholder="45.0"
+                  />
+                  <span className={`text-[9px] font-black uppercase px-2 py-1 rounded-xl shrink-0 ${
+                    state.includePits ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' : 'bg-zinc-500/10 text-zinc-400 border border-zinc-500/20'
+                  }`}>
+                    {state.includePits ? t.volStatusActive : t.volStatusStandby}
+                  </span>
                 </div>
               </div>
-              <input
-                type="number"
-                step="1"
-                value={state.pumpFlowrate}
-                onChange={e => setState({ ...state, pumpFlowrate: e.target.value })}
-                onKeyDown={handleKeyDownEnterNext}
-                className="w-full input-style text-base font-bold text-center sm:text-left"
-                placeholder={state.pumpRateUnit === 'gpm' ? '650' : '2460'}
-              />
             </div>
 
-            {/* Pump Displacement with Unit Toggle (bbl/stk / L/stk) */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest block">
-                  {t.volPumpOutput}
-                </label>
-                <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-lg p-0.5 shadow-inner">
-                  <button
-                    type="button"
-                    onClick={() => handleTogglePumpOutputUnit('bbl_stk')}
-                    className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
-                      state.pumpOutputUnit === 'bbl_stk'
-                        ? 'bg-halliburton-red text-white shadow-sm'
-                        : 'text-zinc-600 dark:text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    bbl/stk
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleTogglePumpOutputUnit('l_stk')}
-                    className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
-                      state.pumpOutputUnit === 'l_stk'
-                        ? 'bg-halliburton-red text-white shadow-sm'
-                        : 'text-zinc-600 dark:text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    L/stk
-                  </button>
+            {/* Pump Hydraulics: 2 generous columns with flex-wrap header so toggles never overflow */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Pump Flow Rate */}
+              <div className="p-4 bg-zinc-50 dark:bg-slate-900/40 rounded-2xl border border-zinc-200 dark:border-slate-700/60 flex flex-col justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                  <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+                    {t.volPumpRate}
+                  </label>
+                  <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-lg p-0.5 shadow-inner shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePumpRateUnit('gpm')}
+                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                        state.pumpRateUnit === 'gpm'
+                          ? 'bg-halliburton-red text-white shadow-sm'
+                          : 'text-zinc-600 dark:text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      gpm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePumpRateUnit('l_min')}
+                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                        state.pumpRateUnit === 'l_min'
+                          ? 'bg-halliburton-red text-white shadow-sm'
+                          : 'text-zinc-600 dark:text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      L/min
+                    </button>
+                  </div>
                 </div>
+                <input
+                  type="number"
+                  step="1"
+                  value={state.pumpFlowrate}
+                  onChange={e => setState({ ...state, pumpFlowrate: e.target.value })}
+                  onKeyDown={handleKeyDownEnterNext}
+                  className="w-full input-style py-2 px-3 text-base font-black text-center text-zinc-900 dark:text-white"
+                  placeholder={state.pumpRateUnit === 'gpm' ? '650' : '2460'}
+                />
               </div>
-              <input
-                type="number"
-                step="0.001"
-                value={state.pumpOutput}
-                onChange={e => setState({ ...state, pumpOutput: e.target.value })}
-                onKeyDown={handleKeyDownEnterNext}
-                className="w-full input-style text-base font-bold text-center sm:text-left"
-                placeholder={state.pumpOutputUnit === 'bbl_stk' ? '0.119' : '18.92'}
-              />
+
+              {/* Pump Displacement */}
+              <div className="p-4 bg-zinc-50 dark:bg-slate-900/40 rounded-2xl border border-zinc-200 dark:border-slate-700/60 flex flex-col justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                  <label className="text-[10px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+                    {t.volPumpOutput}
+                  </label>
+                  <div className="flex bg-zinc-200 dark:bg-slate-700/80 rounded-lg p-0.5 shadow-inner shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePumpOutputUnit('bbl_stk')}
+                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                        state.pumpOutputUnit === 'bbl_stk'
+                          ? 'bg-halliburton-red text-white shadow-sm'
+                          : 'text-zinc-600 dark:text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      bbl/stk
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePumpOutputUnit('l_stk')}
+                      className={`px-2 py-0.5 text-[9px] font-black uppercase rounded-md transition-all ${
+                        state.pumpOutputUnit === 'l_stk'
+                          ? 'bg-halliburton-red text-white shadow-sm'
+                          : 'text-zinc-600 dark:text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      L/stk
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  step="0.0001"
+                  value={state.pumpOutput}
+                  onChange={e => setState({ ...state, pumpOutput: e.target.value })}
+                  onKeyDown={handleKeyDownEnterNext}
+                  className="w-full input-style py-2 px-3 text-base font-black text-center text-zinc-900 dark:text-white"
+                  placeholder={state.pumpOutputUnit === 'bbl_stk' ? '0.1190' : '18.92'}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -530,76 +552,112 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
           unitMode={unitMode}
         />
 
-        {/* Primary KPI Results Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Card 1: Target Circulation Cycle (Reacts to includePits toggle) */}
-          <div className="p-6 bg-gradient-to-br from-slate-800/95 via-slate-900 to-slate-950 rounded-[2.5rem] border border-slate-700/80 text-white shadow-xl flex flex-col justify-between">
+        {/* Primary KPI Results Cards: 1. Superficie a Trépano | 2. Fondo Arriba | 3. Circulación Total */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          {/* Card 1: Superficie a Trépano (Surface to Bit) */}
+          <div className="p-5 bg-gradient-to-br from-slate-800/95 via-slate-900 to-slate-950 rounded-[2.5rem] border border-slate-700/80 text-white shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-300">
-                  {state.includePits ? t.volFullCircuit : t.volWellOnly}
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-400">
+                  {t.volSurfaceToBit}
                 </span>
-                <span className={`w-2.5 h-2.5 rounded-full ${state.includePits ? 'bg-sky-400 animate-pulse' : 'bg-emerald-400'}`}></span>
+                <Icon name="arrow-down-circle" size={16} className="text-blue-400" />
               </div>
               <div className="flex items-baseline gap-2">
-                <h3 className="text-4xl md:text-5xl font-black italic text-white tracking-tight">
-                  {formatVol(currentCirculating.volumeM3, currentCirculating.volumeBbl)}
+                <h3 className="text-3xl lg:text-4xl font-black italic text-white tracking-tight">
+                  {formatVol(volumetrics.interior.volumeM3, volumetrics.interior.volumeBbl)}
                 </h3>
-                <span className="text-lg font-bold text-slate-300 uppercase">{volUnit}</span>
+                <span className="text-sm font-bold text-slate-300 uppercase">{volUnit}</span>
               </div>
               <span className="text-xs text-slate-400 font-bold">
-                {isMetric ? `${currentCirculating.volumeBbl.toFixed(1)} bbl` : `${currentCirculating.volumeM3.toFixed(1)} m³`}
-                {state.includePits ? ` (${lang === 'es' ? 'con piletas' : 'with pits'})` : ` (${lang === 'es' ? 'sin piletas' : 'no pits'})`}
+                {volumetrics.interior.percentage.toFixed(1)}% {t.volOfWell}
               </span>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-700/80 grid grid-cols-2 gap-2 text-xs">
               <div>
                 <span className="text-[9px] font-black text-slate-400 uppercase block">{t.volStrokes}</span>
-                <span className="text-base font-black italic text-white">
-                  {currentCirculating.strokes ? currentCirculating.strokes.toLocaleString() : '--'}
+                <span className="text-sm font-black italic text-blue-400">
+                  {volumetrics.interior.strokes ? volumetrics.interior.strokes.toLocaleString() : '--'}
                 </span>
               </div>
               <div>
                 <span className="text-[9px] font-black text-slate-400 uppercase block">{t.volMinutes}</span>
-                <span className="text-base font-black italic text-slate-200">
-                  {currentCirculating.timeMin ? currentCirculating.timeMin.toFixed(1) : '--'} min
+                <span className="text-sm font-black italic text-slate-200">
+                  {volumetrics.interior.timeMin ? volumetrics.interior.timeMin.toFixed(1) : '--'} min
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Card 2: Fondo a Zaranda (Bottoms Up) */}
-          <div className="p-6 bg-gradient-to-br from-slate-800/95 via-slate-900 to-slate-950 rounded-[2.5rem] border border-slate-700/80 text-white shadow-xl flex flex-col justify-between">
+          {/* Card 2: Fondo Arriba (Bottoms Up) */}
+          <div className="p-5 bg-gradient-to-br from-slate-800/95 via-slate-900 to-slate-950 rounded-[2.5rem] border border-slate-700/80 text-white shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-black uppercase tracking-[0.25em] text-halliburton-red">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-halliburton-red">
                   {t.volBottomsUp}
                 </span>
                 <Icon name="arrow-up-circle" size={16} className="text-halliburton-red" />
               </div>
               <div className="flex items-baseline gap-2">
-                <h3 className="text-4xl md:text-5xl font-black italic text-white tracking-tight">
+                <h3 className="text-3xl lg:text-4xl font-black italic text-white tracking-tight">
                   {formatVol(volumetrics.annular.volumeM3, volumetrics.annular.volumeBbl)}
                 </h3>
-                <span className="text-lg font-bold text-slate-300 uppercase">{volUnit}</span>
+                <span className="text-sm font-bold text-slate-300 uppercase">{volUnit}</span>
               </div>
               <span className="text-xs text-slate-400 font-bold">
-                {volumetrics.annular.percentage.toFixed(1)}% {lang === 'es' ? 'del pozo' : 'of well'}
+                {volumetrics.annular.percentage.toFixed(1)}% {t.volOfWell}
               </span>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-700/80 grid grid-cols-2 gap-2 text-xs">
               <div>
                 <span className="text-[9px] font-black text-slate-400 uppercase block">{t.volStrokes}</span>
-                <span className="text-base font-black italic text-halliburton-red">
+                <span className="text-sm font-black italic text-halliburton-red">
                   {volumetrics.annular.strokes ? volumetrics.annular.strokes.toLocaleString() : '--'}
                 </span>
               </div>
               <div>
                 <span className="text-[9px] font-black text-slate-400 uppercase block">{t.volMinutes}</span>
-                <span className="text-base font-black italic text-slate-200">
+                <span className="text-sm font-black italic text-slate-200">
                   {volumetrics.annular.timeMin ? volumetrics.annular.timeMin.toFixed(1) : '--'} min
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 3: Circulación Total (Reacts to includePits toggle) */}
+          <div className="p-5 bg-gradient-to-br from-slate-800/95 via-slate-900 to-slate-950 rounded-[2.5rem] border border-slate-700/80 text-white shadow-xl flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">
+                  {state.includePits ? t.volFullCircuit : t.volWellOnly}
+                </span>
+                <span className={`w-2.5 h-2.5 rounded-full ${state.includePits ? 'bg-sky-400 animate-pulse' : 'bg-emerald-400'}`}></span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <h3 className="text-3xl lg:text-4xl font-black italic text-white tracking-tight">
+                  {formatVol(currentCirculating.volumeM3, currentCirculating.volumeBbl)}
+                </h3>
+                <span className="text-sm font-bold text-slate-300 uppercase">{volUnit}</span>
+              </div>
+              <span className="text-xs text-slate-400 font-bold">
+                {isMetric ? `${currentCirculating.volumeBbl.toFixed(1)} bbl` : `${currentCirculating.volumeM3.toFixed(1)} m³`}
+                {state.includePits ? ` ${t.volWithPits}` : ` ${t.volWithoutPits}`}
+              </span>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-slate-700/80 grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <span className="text-[9px] font-black text-slate-400 uppercase block">{t.volStrokes}</span>
+                <span className="text-sm font-black italic text-emerald-400">
+                  {currentCirculating.strokes ? currentCirculating.strokes.toLocaleString() : '--'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[9px] font-black text-slate-400 uppercase block">{t.volMinutes}</span>
+                <span className="text-sm font-black italic text-slate-200">
+                  {currentCirculating.timeMin ? currentCirculating.timeMin.toFixed(1) : '--'} min
                 </span>
               </div>
             </div>
@@ -613,7 +671,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
               {t.volPhaseBreakdown}
             </span>
             <span className="text-[9px] font-bold text-halliburton-red uppercase tracking-wider">
-              {lang === 'es' ? 'Bomba' : 'Pump'}: {state.pumpFlowrate} {state.pumpRateUnit === 'gpm' ? 'gpm' : 'L/min'} | {state.pumpOutput} {state.pumpOutputUnit === 'bbl_stk' ? 'bbl/stk' : 'L/stk'}
+              {t.volPumpSingle}: {state.pumpFlowrate} {state.pumpRateUnit === 'gpm' ? 'gpm' : 'L/min'} | {state.pumpOutput} {state.pumpOutputUnit === 'bbl_stk' ? 'bbl/stk' : 'L/stk'}
             </span>
           </div>
 
@@ -667,7 +725,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
                   4. {t.volFullCircuit}
                 </span>
                 <span className="text-[7px] font-black uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
-                  {state.includePits ? (lang === 'es' ? 'Activo' : 'Active') : 'Standby'}
+                  {state.includePits ? t.volStatusActive : t.volStatusStandby}
                 </span>
               </div>
               <span className="text-base font-black italic text-zinc-900 dark:text-white block">
