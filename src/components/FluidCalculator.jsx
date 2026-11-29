@@ -1,12 +1,18 @@
 ﻿import React, { useState, useEffect } from 'react';
 import Icon from './Icon';
 import { translations } from '../data/translations';
+import WellboreVolumetrics from './WellboreVolumetrics';
+import TripSheetMonitor from './TripSheetMonitor';
+import SolidsControlAudit from './SolidsControlAudit';
 
 const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
   const t = translations[lang] || translations['es'];
 
   const getTabLabel = (tabId) => {
     switch (tabId) {
+      case 'volumetrics': return t.tabWellVol;
+      case 'trip_sheet': return t.tabTripSheet;
+      case 'solids_audit': return t.tabSolidsAudit;
       case 'conv': return t.tabConv;
       case 'barite': return t.tabBarite;
       case 'rheology': return t.tabRheology;
@@ -88,7 +94,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
     } catch (e) {}
   }, [lgs]);
 
-  // LGS Advanced Retort State (Persistente con Ãºltimos valores de Retorta y TitulaciÃ³n)
+  // LGS Advanced Retort State (Persistente con últimos valores de Retorta y Titulación)
   const [lgsRetort, setLgsRetort] = useState(() => {
     try {
       const saved = localStorage.getItem('baroid_lgs_retort_inputs_v1');
@@ -136,7 +142,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
     } catch (e) {}
   }, [lgsRetort]);
 
-  // WPS Salinity Adjustment State (Persistente con Ãºltimos valores de Ajuste WPS)
+  // WPS Salinity Adjustment State (Persistente con últimos valores de Ajuste WPS)
   const [wpsAdj, setWpsAdj] = useState(() => {
     try {
       const saved = localStorage.getItem('baroid_wps_adj_inputs_v1');
@@ -227,6 +233,9 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
   const [tabsConfig, setTabsConfig] = useState(() => {
     const DEFAULT_TABS = [
+      { id: 'volumetrics', label: 'Volúmenes de Pozo & Bomba', icon: 'cylinder', visible: true },
+      { id: 'trip_sheet', label: 'Planilla de Llenado (Trip Tank)', icon: 'clipboard-list', visible: true },
+      { id: 'solids_audit', label: 'Control de Sólidos', icon: 'filter', visible: true },
       { id: 'conv', label: 'Conversor de Unidades', icon: 'repeat', visible: true },
       { id: 'barite', label: 'Ajuste de Densidad', icon: 'arrow-up-circle', visible: true },
       { id: 'rheology', label: 'Perfil Reológico', icon: 'trending-up', visible: true },
@@ -1626,8 +1635,15 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
       </div>
 
       {/* Content Sections */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Inputs Side */}
+      {activeSubTab === 'volumetrics' ? (
+        <WellboreVolumetrics lang={lang} unitMode={unitMode} />
+      ) : activeSubTab === 'trip_sheet' ? (
+        <TripSheetMonitor lang={lang} unitMode={unitMode} />
+      ) : activeSubTab === 'solids_audit' ? (
+        <SolidsControlAudit lang={lang} unitMode={unitMode} />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* Inputs Side */}
         <div className={`${activeSubTab === 'conv' ? 'lg:col-span-7' : 'lg:col-span-5'} bg-white dark:bg-slate-800/40 p-10 rounded-[3.5rem] card-shadow border border-zinc-200 dark:border-zinc-800/50`}>
           {activeSubTab === 'eng' && (
             <div className="space-y-6">
@@ -2096,7 +2112,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm(lang === 'es' ? 'Â¿Restablecer los datos de Retorta y TitulaciÃ³n a los valores iniciales de fÃ¡brica?' : 'Reset Retort and Titration data to initial factory defaults?')) {
+                    if (window.confirm(lang === 'es' ? '¿Restablecer los datos de Retorta y Titulación a los valores iniciales de fábrica?' : 'Reset Retort and Titration data to initial factory defaults?')) {
                       setLgsRetort({
                         vWater: '30',
                         vOil: '50',
@@ -3700,6 +3716,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };
