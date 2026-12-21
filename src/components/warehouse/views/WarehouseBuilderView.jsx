@@ -32,11 +32,13 @@ const WarehouseBuilderView = ({
   canEditStructure = false,
   onSaveLayout,
   onCreateSector,
+  onToast,
   lang = 'es'
 }) => {
   const tw = useWarehouseI18n(lang);
   const [sectorName, setSectorName] = useState(sector?.name || 'Zona de Productos Químicos');
   const [layout, setLayout] = useState(() => cloneLayout(sector?.layout_config));
+  const [isDirty, setIsDirty] = useState(false);
   const [activeZone, setActiveZone] = useState(() => {
     const keys = Object.keys(sector?.layout_config?.zones || {});
     return keys[0] || 'mixto';
@@ -74,6 +76,7 @@ const WarehouseBuilderView = ({
     setSelectedCols([]);
     setSelectedRows([]);
     setConflictModal(null);
+    setIsDirty(false);
   }, [sector?.id]);
 
   const zoneKeys = Object.keys(layout.zones || {});
@@ -104,6 +107,7 @@ const WarehouseBuilderView = ({
   }
 
   const updateZone = (updater) => {
+    setIsDirty(true);
     setLayout((prev) => {
       const next = cloneLayout(prev);
       const z = next.zones[activeZone] || { row_ids: [], col_ids: [] };
@@ -171,25 +175,63 @@ const WarehouseBuilderView = ({
     });
   };
 
+  // Cantidad de pallets dentro de las filas/columnas seleccionadas actualmente
+  const selectedAffectedCount = useMemo(() => {
+    if (selectedCols.length === 0 && selectedRows.length === 0) return 0;
+    return sectorPallets.filter(
+      (p) =>
+        p.zone === activeZone &&
+        (selectedCols.includes(p.col_id) || selectedRows.includes(p.row_id))
+    ).length;
+  }, [sectorPallets, activeZone, selectedCols, selectedRows]);
+
   const handleDeleteSelected = () => {
     if (selectedCols.length > 0) {
-      if (cols.length - selectedCols.length < 1) return;
-      updateZone((z) => {
-        const remaining = z.col_ids.filter((c) => !selectedCols.includes(c.id));
-        return { ...z, col_ids: applyLabelsNormalization(remaining, 'col') };
-      });
+      if (cols.length - selectedCols.length < 1) {
+        if (onToast) onToast(tw('minRowColWarn'));
+        return;
+      }
+      const nextDraft = cloneLayout(layout);
+      const remaining = nextDraft.zones[activeZone].col_ids.filter((c) => !selectedCols.includes(c.id));
+      nextDraft.zones[activeZone].col_ids = applyLabelsNormalization(remaining, 'col');
+
+      // Hard Block inmediato si hay pallets en las columnas seleccionadas
+      const check = computeConflictsAndRelocations(nextDraft);
+      if (check.conflicts.length > 0) {
+        setLayout(nextDraft);
+        setIsDirty(true);
+        setSelectedCols([]);
+        setConflictModal(check);
+        return;
+      }
+      setLayout(nextDraft);
+      setIsDirty(true);
       setSelectedCols([]);
     } else if (selectedRows.length > 0) {
-      if (rows.length - selectedRows.length < 1) return;
-      updateZone((z) => {
-        const remaining = z.row_ids.filter((r) => !selectedRows.includes(r.id));
-        return { ...z, row_ids: applyLabelsNormalization(remaining, 'row') };
-      });
+      if (rows.length - selectedRows.length < 1) {
+        if (onToast) onToast(tw('minRowColWarn'));
+        return;
+      }
+      const nextDraft = cloneLayout(layout);
+      const remaining = nextDraft.zones[activeZone].row_ids.filter((r) => !selectedRows.includes(r.id));
+      nextDraft.zones[activeZone].row_ids = applyLabelsNormalization(remaining, 'row');
+
+      const check = computeConflictsAndRelocations(nextDraft);
+      if (check.conflicts.length > 0) {
+        setLayout(nextDraft);
+        setIsDirty(true);
+        setSelectedRows([]);
+        setConflictModal(check);
+        return;
+      }
+      setLayout(nextDraft);
+      setIsDirty(true);
       setSelectedRows([]);
     }
   };
 
   const handlePaintSelectedBlock = (overrideKind) => {
+    setIsDirty(true);
     setLayout((prev) => {
       const next = cloneLayout(prev);
       if (!next.cell_overrides) next.cell_overrides = {};
@@ -216,6 +258,7 @@ const WarehouseBuilderView = ({
 
   const handleCellClick = (colId, rowId) => {
     if (!canEditStructure || brush === 'select') return;
+    setIsDirty(true);
     const key = `${activeZone}:${colId}:${rowId}`;
     setLayout((prev) => {
       const next = cloneLayout(prev);
@@ -313,6 +356,7 @@ const WarehouseBuilderView = ({
         setConflictModal(check);
       } else {
         setConflictModal(null);
+        setIsDirty(false);
         setStatusMsg(lang === 'es' ? '✓ Diseño de almacén guardado y sincronizado en tiempo real.' : '✓ Warehouse layout saved and synced in real time.');
       }
     } catch (err) {
@@ -344,6 +388,26 @@ const WarehouseBuilderView = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {isDirty && canEditStructure && (
+              <>
+                <span className="px-2.5 py-1 rounded-xl bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[11px] font-black uppercase animate-pulse">
+                  ● {tw('unsavedChangesBadge')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayout(cloneLayout(sector.layout_config));
+                    setSectorName(sector.name || '');
+                    setIsDirty(false);
+                    setSelectedCols([]);
+                    setSelectedRows([]);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 text-xs font-black uppercase text-zinc-600 dark:text-slate-300"
+                >
+                  {tw('resetDraftBtn')}
+                </button>
+              </>
+            )}
             {onCreateSector && canEditStructure && (
               <button
                 type="button"
@@ -357,7 +421,9 @@ const WarehouseBuilderView = ({
               type="button"
               disabled={!canEditStructure || busy}
               onClick={() => handleSave([])}
-              className="px-5 py-2.5 btn-primary rounded-xl text-xs font-black uppercase tracking-wider shadow-md flex items-center gap-1.5 disabled:opacity-40"
+              className={`px-5 py-2.5 btn-primary rounded-xl text-xs font-black uppercase tracking-wider shadow-md flex items-center gap-1.5 disabled:opacity-40 ${
+                isDirty ? 'ring-4 ring-halliburton-red/30' : ''
+              }`}
             >
               <Icon name="save" size={14} />
               <span>{busy ? tw('loadingLabel') : tw('saveLayoutBtn')}</span>
@@ -600,7 +666,10 @@ const WarehouseBuilderView = ({
               className="px-3.5 py-1.5 rounded-xl bg-halliburton-red hover:bg-red-700 text-xs font-black uppercase flex items-center gap-1.5"
             >
               <Icon name="trash-2" size={13} />
-              <span>{tw('deleteSelectedBtn')}</span>
+              <span>
+                {tw('deleteSelectedBtn')}
+                {selectedAffectedCount > 0 ? ` (⚠ ${selectedAffectedCount})` : ''}
+              </span>
             </button>
             <button
               type="button"

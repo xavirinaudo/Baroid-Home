@@ -9,6 +9,7 @@ import {
   saveSectorLayoutCloud,
   drainOfflineOutbox,
   importLocalPalletsToCloud,
+  importJsonWarehouseToCloud,
   signOutOperator
 } from '../services/warehouseApi';
 import { WarehouseRealtimeManager } from '../services/realtimeBus';
@@ -565,6 +566,142 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     loadSummary();
   };
 
+  const handleImportJsonFile = async (file) => {
+    if (!file || !activeBundle?.warehouse || !activeSectorObj) return;
+    try {
+      const rawText = (await file.text()).replace(/^\uFEFF/, '');
+      const parsed = JSON.parse(rawText);
+      if (!parsed || !Array.isArray(parsed.pallets)) {
+        showToast(lang === 'es' ? '❌ El archivo JSON no contiene una lista de pallets válida.' : '❌ Invalid JSON file (missing pallets list).');
+        return;
+      }
+
+      if (isLocalMode) {
+        const hasDual = Boolean(parsed.warehouseDimensions?.solidos || parsed.warehouseDimensions?.liquidos);
+        const solCols = parsed.warehouseDimensions?.solidos?.columns || ['A','B','C','D','E','F','G','H','I','J','K','L'];
+        const solRows = parsed.warehouseDimensions?.solidos?.rows || 6;
+        const liqCols = parsed.warehouseDimensions?.liquidos?.columns || ['A','B','C','D','E','F','G','H'];
+        const liqRows = parsed.warehouseDimensions?.liquidos?.rows || 6;
+        const nextLayout = hasDual
+          ? {
+              zones: {
+                solidos: {
+                  row_ids: Array.from({ length: solRows }, (_, i) => ({ id: `r_${i + 1}`, label: String(i + 1), order: i + 1 })),
+                  col_ids: solCols.map((c, i) => ({ id: `c_${c}`, label: c, order: i + 1 }))
+                },
+                liquidos: {
+                  row_ids: Array.from({ length: liqRows }, (_, i) => ({ id: `r_${i + 1}`, label: String(i + 1), order: i + 1 })),
+                  col_ids: liqCols.map((c, i) => ({ id: `c_${c}`, label: c, order: i + 1 }))
+                }
+              },
+              cell_overrides: {}
+            }
+          : activeSectorObj.layout_config;
+
+        const importedPals = parsed.pallets
+          .filter((p) => Number(p.quantity ?? p.qty ?? 0) > 0)
+          .map((p, idx) => {
+            const colLabel = String(p.col || p.column || 'A').toUpperCase();
+            const rowLabel = String(p.row || '1');
+            const zone = hasDual ? (p.zone === 'liquidos' || p.unit === 'LT' ? 'liquidos' : 'solidos') : 'mixto';
+            const cat = activeBundle.catalog.find((c) => c.name.toLowerCase() === String(p.product || '').toLowerCase());
+            return {
+              id: p.id || `imp_${Date.now()}_${idx}`,
+              warehouse_id: LOCAL_WAREHOUSE_ID,
+              sector_id: activeSectorObj.id,
+              zone,
+              col_id: `c_${colLabel}`,
+              row_id: `r_${rowLabel}`,
+              col_label: colLabel,
+              row_label: rowLabel,
+              product_id: cat?.id || activeBundle.catalog[0]?.id,
+              product_name: p.product || p.product_name,
+              lot_number: p.lot || p.lot_number || 'IMPORT-JSON',
+              qty: Number(p.quantity ?? p.qty ?? 0),
+              nominal_qty: Number(p.capacityNominal ?? p.nominal_qty ?? p.quantity ?? 0),
+              unit: p.unit || cat?.unit || 'KG',
+              unit_weight: Number(p.unitWeight ?? cat?.unit_weight ?? 25),
+              status: Number(p.quantity) < Number(p.capacityNominal || p.quantity) ? 'partial' : 'full',
+              row_version: 1
+            };
+          });
+
+        const nextSectors = activeBundle.sectors.map((s) =>
+          s.id === activeSectorObj.id ? { ...s, sector_type: hasDual ? 'dual' : s.sector_type, layout_config: nextLayout } : s
+        );
+        const nextBundle = { ...activeBundle, sectors: nextSectors, pallets: importedPals };
+        setActiveBundle(nextBundle);
+        syncWarehouseToLegacyBridge(nextBundle);
+        showToast(lang === 'es' ? `✓ ${importedPals.length} pallets importados desde JSON (Modo Local).` : `✓ ${importedPals.length} pallets imported from JSON (Local Mode).`);
+        return;
+      }
+
+      showToast(
+        lang === 'es'
+          ? `⏳ Importando ${parsed.pallets.length} pallets a "${activeBundle.warehouse.name}" en la nube...`
+          : `⏳ Importing ${parsed.pallets.length} pallets to "${activeBundle.warehouse.name}" in cloud...`
+      );
+      const res = await importJsonWarehouseToCloud({
+        warehouseId: activeBundle.warehouse.id,
+        activeSector: activeSectorObj,
+        catalog: activeBundle.catalog,
+        existingPallets: activeBundle.pallets,
+        jsonObject: parsed,
+        onProgress: (done, total) => {
+          showToast(lang === 'es' ? `⏳ Importando JSON: ${done}/${total} pallets...` : `⏳ Importing JSON: ${done}/${total} pallets...`);
+        }
+      });
+      await reloadActiveWarehouse(activeBundle.warehouse.id);
+      loadSummary();
+      showToast(
+        lang === 'es'
+          ? `✓ JSON importado en la nube: ${res.imported} pallet(s) cargados (${res.skipped} omitidos/ocupados).`
+          : `✓ JSON imported to cloud: ${res.imported} pallet(s) loaded (${res.skipped} skipped/occupied).`
+      );
+    } catch (err) {
+      showToast(`❌ ${String(err?.message || err)}`);
+    }
+  };
+
+  const handleExportJsonBackup = () => {
+    if (!activeBundle?.warehouse) return;
+    const payload = {
+      plant: activeBundle.warehouse.name,
+      warehouseCode: activeBundle.warehouse.code,
+      version: '4.0',
+      lastUpdated: new Date().toISOString(),
+      sectors: activeBundle.sectors,
+      pallets: activeBundle.pallets.map((p) => ({
+        id: p.id,
+        sectorId: p.sector_id,
+        zone: p.zone,
+        col: p.col_label,
+        row: Number(p.row_label) || p.row_label,
+        product: p.product_name,
+        lot: p.lot_number,
+        quantity: Number(p.qty || 0),
+        capacityNominal: Number(p.nominal_qty || p.qty || 0),
+        unit: p.unit,
+        unitWeight: Number(p.unit_weight || 25),
+        packageDetails: p.package_details || '',
+        status: p.status
+      }))
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Baroid_${activeBundle.warehouse.code || 'WH'}_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast(lang === 'es' ? '📥 Respaldo JSON descargado.' : '📥 JSON backup downloaded.');
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
+
   const handleManualSync = async () => {
     const res = await drainOfflineOutbox();
     await refreshOutbox();
@@ -755,6 +892,17 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
                   </div>
                 )}
 
+                {/* Super Admin Master Badge */}
+                {profile?.global_role === 'super_admin' && (
+                  <span
+                    className="px-2.5 py-1.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-sm"
+                    title={lang === 'es' ? 'Acceso Maestro a todos los almacenes y códigos' : 'Master Access to all warehouses and codes'}
+                  >
+                    <Icon name="shield-check" size={12} className="text-halliburton-red" />
+                    <span>SUPER ADMIN</span>
+                  </span>
+                )}
+
                 {/* Quick Operator Switch & Sign Out */}
                 {profile && (
                   <button
@@ -856,6 +1004,8 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
             onOpenIncoming={!isLocalMode ? () => setShowIncomingModal(true) : null}
             onOpenBuilder={() => setActiveView('builder')}
             onOpenShare={!isLocalMode ? () => setShareTargetWh(activeBundle.warehouse) : null}
+            onImportJsonFile={handleImportJsonFile}
+            onExportJsonBackup={handleExportJsonBackup}
             onMoveOrSwapPallet={handleMoveOrSwap}
             onJumpToLotTrace={!isLocalMode ? (lot) => { setLotTraceInit(lot); setActiveView('lots'); } : null}
             onToast={showToast}
@@ -896,6 +1046,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
           canEditStructure={canEditStructure}
           onSaveLayout={handleSaveLayout}
           onCreateSector={handleCreateNewSector}
+          onToast={showToast}
           lang={lang}
         />
       )}

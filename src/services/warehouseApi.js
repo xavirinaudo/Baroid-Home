@@ -466,67 +466,290 @@ export const drainOfflineOutbox = async () => {
 };
 
 // ============================================================================
-// 1-CLICK LOCAL LEGACY MIGRATION TO CLOUD WAREHOUSE
+// LEGACY PRODUCT NAME NORMALIZATION + FULL JSON FILE IMPORT TO CLOUD
 // ============================================================================
-export const importLocalPalletsToCloud = async ({ warehouseId, sector, catalog, localPallets = [] }) => {
-  if (!supabase || !warehouseId || !sector) return { imported: 0, skipped: 0 };
+const canonicalizeLegacyProductName = (rawName) => {
+  const s = String(rawName || '').trim();
+  const u = s.toUpperCase();
+  if (s === 'Bentonita (Bolsón)' || u.includes('BENTONITA')) return 'Bentonita';
+  if (s === 'BAROID® (Barita Bolsones)' || u.includes('BARITA BOLSONES') || u.includes('BARITA EN BOLSONES') || u === 'BAROID' || u === 'BARITA') return 'BAROID®';
+  if (u.includes('CALCIO') || u.includes('CACL')) return 'Cloruro de Calcio (CaCl₂)';
+  if (u.includes('BARABLOK')) return 'BARABLOK™ 400 NA';
+  if (u.includes('BARACARB')) {
+    if (u.includes('COARSE') || u.includes('GRUESO')) return 'BARACARB®-DF COARSE';
+    if (u.includes('MEDIUM') || u.includes('MEDIO')) return 'BARACARB®-DF MEDIUM';
+    return 'BARACARB®-DF FINE';
+  }
+  if (u.includes('INVERMUL')) return u.includes('LA') ? 'INVERMUL® LA' : 'INVERMUL®';
+  if (u.includes('EZ MUL') || u.includes('EZMUL')) {
+    if (u.includes('NT')) return 'EZ MUL® NT';
+    return 'EZ MUL® LA';
+  }
+  if (u.includes('SUPERMUL')) return 'LE SUPERMUL™';
+  if (u.includes('GELTONE')) return 'GELTONE® II';
+  if (u.includes('DRILTREAT')) return 'DRILTREAT®';
+  if (u.includes('RM-63') || u.includes('RM 63')) return 'RM-63™';
+  if (u.includes('TAU-MOD') || u.includes('TAUMOD')) return 'TAU-MOD®';
+  if (u.includes('CLAY GRABBER')) return 'CLAY GRABBER®';
+  if (u.includes('CLAY SYNC')) return 'CLAY SYNC™ II';
+  if (u.includes('DEFOAM')) return 'BARA-DEFOAM® HP';
+  if (u.includes('OMC')) return 'OMC® 3';
+  if (u.includes('STOPPIT')) return 'STOPPIT™';
+  if (u.includes('LIME')) return 'LIME FG';
+  return s;
+};
 
-  const catByNorm = new Map();
-  catalog.forEach((c) => {
-    catByNorm.set(normalizeProductName(c.name), c);
+const buildZoneFromColsRows = (colsArr, rowsCount) => ({
+  row_ids: Array.from({ length: Math.max(1, Number(rowsCount) || 4) }, (_, i) => ({
+    id: `r_${i + 1}`,
+    label: String(i + 1),
+    order: i + 1
+  })),
+  col_ids: colsArr.map((lbl, i) => ({
+    id: `c_${String(lbl).toUpperCase().trim()}`,
+    label: String(lbl).toUpperCase().trim(),
+    order: i + 1
+  }))
+});
+
+export const importJsonWarehouseToCloud = async ({
+  warehouseId,
+  activeSector,
+  catalog = [],
+  existingPallets = [],
+  jsonObject,
+  onProgress
+}) => {
+  if (!supabase || !warehouseId || !activeSector) {
+    throw new Error('No hay un almacén activo seleccionado.');
+  }
+  if (!jsonObject || !Array.isArray(jsonObject.pallets)) {
+    throw new Error('El archivo JSON no tiene un formato de inventario válido (falta lista "pallets").');
+  }
+
+  const rawPallets = jsonObject.pallets.filter((p) => p && Number(p.quantity ?? p.qty ?? 0) > 0);
+  if (rawPallets.length === 0) {
+    return { imported: 0, skipped: 0, errors: [] };
+  }
+
+  // 1. Determinar si el JSON usa zonas duales (solidos + liquidos) o mixto
+  const hasDualZones =
+    Boolean(jsonObject.warehouseDimensions?.solidos || jsonObject.warehouseDimensions?.liquidos) ||
+    rawPallets.some((p) => p.zone === 'solidos' || p.zone === 'liquidos') ||
+    activeSector.sector_type === 'dual';
+
+  // 2. Construir layout_config unificando dimensiones del JSON + celdas requeridas por pallets + existentes
+  const nextLayout = JSON.parse(JSON.stringify(activeSector.layout_config || { zones: {}, cell_overrides: {} }));
+  if (!nextLayout.zones) nextLayout.zones = {};
+  if (!nextLayout.cell_overrides) nextLayout.cell_overrides = {};
+
+  const ensureZoneHasSlot = (zoneKey, colLabel, rowNum) => {
+    if (!nextLayout.zones[zoneKey]) {
+      nextLayout.zones[zoneKey] = { row_ids: [], col_ids: [] };
+    }
+    const z = nextLayout.zones[zoneKey];
+    const cLbl = String(colLabel || 'A').toUpperCase().trim();
+    const rLbl = String(Math.max(1, Number(rowNum) || 1));
+
+    if (!z.col_ids.some((c) => c.label === cLbl)) {
+      z.col_ids.push({ id: `c_${cLbl}`, label: cLbl, order: z.col_ids.length + 1 });
+    }
+    const maxRow = Math.max(Number(rLbl), z.row_ids.length);
+    for (let r = 1; r <= maxRow; r += 1) {
+      const rl = String(r);
+      if (!z.row_ids.some((x) => x.label === rl)) {
+        z.row_ids.push({ id: `r_${rl}`, label: rl, order: r });
+      }
+    }
+  };
+
+  if (hasDualZones) {
+    if (jsonObject.warehouseDimensions?.solidos) {
+      const sd = jsonObject.warehouseDimensions.solidos;
+      const baseSol = buildZoneFromColsRows(sd.columns || ['A','B','C','D','E','F','G','H'], sd.rows || 6);
+      if (!nextLayout.zones.solidos) nextLayout.zones.solidos = baseSol;
+      else {
+        baseSol.col_ids.forEach((c) => {
+          if (!nextLayout.zones.solidos.col_ids.some((x) => x.label === c.label)) nextLayout.zones.solidos.col_ids.push(c);
+        });
+        baseSol.row_ids.forEach((r) => {
+          if (!nextLayout.zones.solidos.row_ids.some((x) => x.label === r.label)) nextLayout.zones.solidos.row_ids.push(r);
+        });
+      }
+    }
+    if (jsonObject.warehouseDimensions?.liquidos) {
+      const ld = jsonObject.warehouseDimensions.liquidos;
+      const baseLiq = buildZoneFromColsRows(ld.columns || ['A','B','C','D','E','F'], ld.rows || 6);
+      if (!nextLayout.zones.liquidos) nextLayout.zones.liquidos = baseLiq;
+      else {
+        baseLiq.col_ids.forEach((c) => {
+          if (!nextLayout.zones.liquidos.col_ids.some((x) => x.label === c.label)) nextLayout.zones.liquidos.col_ids.push(c);
+        });
+        baseLiq.row_ids.forEach((r) => {
+          if (!nextLayout.zones.liquidos.row_ids.some((x) => x.label === r.label)) nextLayout.zones.liquidos.row_ids.push(r);
+        });
+      }
+    }
+    // Asegurar que la zona 'solidos' y 'liquidos' existan
+    if (!nextLayout.zones.solidos) nextLayout.zones.solidos = buildZoneFromColsRows(['A','B','C','D','E','F','G','H'], 6);
+    if (!nextLayout.zones.liquidos) nextLayout.zones.liquidos = buildZoneFromColsRows(['A','B','C','D','E','F'], 6);
+  } else if (Array.isArray(jsonObject.sectors) && jsonObject.sectors[0]) {
+    const s0 = jsonObject.sectors[0];
+    if (s0.layout_config?.zones) {
+      nextLayout.zones = s0.layout_config.zones;
+      nextLayout.cell_overrides = s0.layout_config.cell_overrides || {};
+    } else if (Array.isArray(s0.columns)) {
+      nextLayout.zones.mixto = buildZoneFromColsRows(s0.columns, s0.rows || 4);
+    }
+  }
+
+  // Asegurar que cada pallet del JSON tenga su columna y fila en el layout
+  rawPallets.forEach((p) => {
+    const colLabel = String(p.col || p.column || p.col_label || 'A').toUpperCase().trim();
+    const rowNum = Number(p.row || p.row_label || 1);
+    const zKey = hasDualZones
+      ? (p.zone === 'liquidos' || String(p.unit || '').toUpperCase() === 'LT' ? 'liquidos' : 'solidos')
+      : 'mixto';
+    ensureZoneHasSlot(zKey, colLabel, rowNum);
   });
+
+  // Ordenar columnas alfabéticamente y filas numéricamente si no estaban ordenadas
+  Object.keys(nextLayout.zones).forEach((zk) => {
+    nextLayout.zones[zk].col_ids.sort((a, b) => a.label.localeCompare(b.label));
+    nextLayout.zones[zk].col_ids.forEach((c, idx) => { c.order = idx + 1; });
+    nextLayout.zones[zk].row_ids.sort((a, b) => Number(a.label) - Number(b.label));
+    nextLayout.zones[zk].row_ids.forEach((r, idx) => { r.order = idx + 1; });
+  });
+
+  // 3. Actualizar el layout del sector en Supabase ANTES de insertar los pallets
+  try {
+    await saveSectorLayoutCloud({
+      warehouseId,
+      sectorId: activeSector.id,
+      name: activeSector.name,
+      sectorType: hasDualZones ? 'dual' : (activeSector.sector_type || 'mixto'),
+      layoutConfig: nextLayout,
+      relocations: []
+    });
+  } catch (e) {
+    console.warn('Layout expansion during JSON import skipped (maybe editor role):', e);
+  }
+
+  // 4. Mapa de catálogo + creación automática de productos custom faltantes
+  const workingCatalog = [...catalog];
+  const findOrCreateProduct = async (p) => {
+    const canonName = canonicalizeLegacyProductName(p.product || p.product_name || '');
+    const norm = normalizeProductName(canonName);
+    let cat =
+      workingCatalog.find((c) => normalizeProductName(c.name) === norm) ||
+      workingCatalog.find((c) => c.normalized_name === norm);
+
+    if (!cat && canonName) {
+      const unitUpper = String(p.unit || (p.zone === 'liquidos' ? 'LT' : 'KG')).toUpperCase();
+      const isLiq = unitUpper === 'LT' || p.zone === 'liquidos';
+      try {
+        cat = await createCustomProductCloud({
+          warehouseId,
+          name: canonName,
+          productType: isLiq ? 'liquido' : 'solido',
+          unit: isLiq ? 'LT' : 'KG',
+          unitWeight: Number(p.unitWeight || p.unit_weight || (isLiq ? 208 : 25)),
+          defaultPackage: p.packageDetails || p.package_details || (isLiq ? 'Tambor 208 L' : 'Bolsa 25 kg')
+        });
+        workingCatalog.push(cat);
+      } catch (e) {
+        return null;
+      }
+    }
+    return cat;
+  };
+
+  // Slots ya ocupados en el sector para evitar colisión de índice único
+  const occupiedSlots = new Set(
+    existingPallets
+      .filter((p) => p.sector_id === activeSector.id && (p.status === 'full' || p.status === 'partial'))
+      .map((p) => `${p.zone}:${p.col_label}:${p.row_label}`)
+  );
 
   let imported = 0;
   let skipped = 0;
+  const errors = [];
 
-  for (const p of localPallets) {
+  for (let i = 0; i < rawPallets.length; i += 1) {
+    const p = rawPallets[i];
+    if (onProgress && i % 5 === 0) onProgress(i + 1, rawPallets.length);
+
     const qty = Number(p.quantity ?? p.qty ?? 0);
     if (qty <= 0) { skipped += 1; continue; }
 
-    const prodNorm = normalizeProductName(p.product || p.product_name || '');
-    let cat = catByNorm.get(prodNorm);
-    if (!cat) {
-      // Fallback por coincidencia parcial controlada contra el catálogo oficial
-      cat = catalog.find((c) => normalizeProductName(c.name) === prodNorm) ||
-            catalog.find((c) => prodNorm.includes(normalizeProductName(c.name)));
-    }
+    const cat = await findOrCreateProduct(p);
     if (!cat) { skipped += 1; continue; }
 
-    const colLabel = String(p.col || p.column || 'A').toUpperCase().trim();
-    const rowLabel = String(p.row || '1').trim();
-    const zone = sector.sector_type === 'dual'
-      ? (cat.product_type === 'liquido' ? 'liquidos' : 'solidos')
-      : 'mixto';
+    const colLabel = String(p.col || p.column || p.col_label || 'A').toUpperCase().trim();
+    const rowLabel = String(p.row || p.row_label || '1').trim();
+    const isLiquidProd = (cat.product_type || cat.type) === 'liquido';
+    const zone = hasDualZones ? (isLiquidProd ? 'liquidos' : 'solidos') : 'mixto';
+
+    if (occupiedSlots.has(`${zone}:${colLabel}:${rowLabel}`)) {
+      skipped += 1;
+      continue;
+    }
+
+    const zCfg = nextLayout.zones[zone];
+    const colObj = zCfg?.col_ids?.find((c) => c.label === colLabel);
+    const rowObj = zCfg?.row_ids?.find((r) => r.label === rowLabel);
+    const colId = colObj?.id || `c_${colLabel}`;
+    const rowId = rowObj?.id || `r_${rowLabel}`;
 
     try {
       const res = await executePalletMutation({
         warehouseId,
         opType: 'BULK_IMPORT',
         payload: {
-          sector_id: sector.id,
+          sector_id: activeSector.id,
           zone,
-          col_id: `c_${colLabel}`,
-          row_id: `r_${rowLabel}`,
+          col_id: colId,
+          row_id: rowId,
           col_label: colLabel,
           row_label: rowLabel,
           product_id: cat.id,
-          lot_number: p.lot || 'IMPORT-LOCAL',
+          lot_number: String(p.lot || p.lot_number || 'IMPORT-JSON').trim() || 'IMPORT-JSON',
           qty,
-          nominal_qty: Number(p.capacityNominal || qty),
-          unit_weight: Number(p.unitWeight || cat.unit_weight),
-          package_details: p.packageDetails || cat.default_package,
-          notes: 'Migración 1-Clic desde almacenamiento local del navegador'
+          nominal_qty: Number(p.capacityNominal || p.nominal_qty || qty),
+          unit_weight: Number(p.unitWeight || p.unit_weight || cat.unit_weight || 25),
+          package_details: p.packageDetails || p.package_details || cat.default_package,
+          expiry_date: p.expiry_date || null,
+          remito_number: p.remito_ref || 'IMPORT-JSON',
+          notes: `Importado desde archivo JSON (${jsonObject.plant || 'Respaldo'})`
         },
-        label: `Import ${cat.name}`
+        label: `JSON Import ${cat.name}`
       });
-      if (res?.status === 'OK') imported += 1;
-      else skipped += 1;
-    } catch (e) {
+      if (res?.status === 'OK') {
+        occupiedSlots.add(`${zone}:${colLabel}:${rowLabel}`);
+        imported += 1;
+      } else {
+        skipped += 1;
+      }
+    } catch (err) {
       skipped += 1;
+      errors.push(`${colLabel}${rowLabel} (${cat.name}): ${String(err?.message || err)}`);
     }
   }
 
-  return { imported, skipped };
+  return { imported, skipped, errors };
+};
+
+// ============================================================================
+// 1-CLICK LOCAL LEGACY MIGRATION TO CLOUD WAREHOUSE
+// ============================================================================
+export const importLocalPalletsToCloud = async ({ warehouseId, sector, catalog, localPallets = [] }) => {
+  return importJsonWarehouseToCloud({
+    warehouseId,
+    activeSector: sector,
+    catalog,
+    existingPallets: [],
+    jsonObject: { plant: 'Navegador Local', pallets: localPallets }
+  });
 };
 
 export { OFFICIAL_BAROID_CATALOG };

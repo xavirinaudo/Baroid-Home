@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import Icon from '../../Icon';
 import PalletCell from './PalletCell';
 import { formatQty } from '../../../utils/decimalUtils';
@@ -29,12 +29,15 @@ const WarehouseMapView = ({
   onOpenIncoming,
   onOpenBuilder,
   onOpenShare,
+  onImportJsonFile,
+  onExportJsonBackup,
   onMoveOrSwapPallet,
   onJumpToLotTrace,
   onToast,
   lang = 'es'
 }) => {
   const tw = useWarehouseI18n(lang);
+  const jsonInputRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState(initialFilterText || '');
   const [activeFilter, setActiveFilter] = useState(null); // { type: 'partial'|'product'|'lot', value }
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -404,6 +407,45 @@ const WarehouseMapView = ({
             <Icon name="download" size={14} />
             <span className="hidden sm:inline">CSV</span>
           </button>
+
+          {/* Cargar JSON (Archivo descargado previo) */}
+          {canEdit && onImportJsonFile && (
+            <>
+              <input
+                ref={jsonInputRef}
+                type="file"
+                accept=".json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onImportJsonFile(file);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => jsonInputRef.current?.click()}
+                className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
+                title={tw('loadJsonBtn')}
+              >
+                <Icon name="upload" size={14} className="text-halliburton-red" />
+                <span>{tw('loadJsonBtn')}</span>
+              </button>
+            </>
+          )}
+
+          {/* Respaldar JSON completo */}
+          {onExportJsonBackup && (
+            <button
+              type="button"
+              onClick={onExportJsonBackup}
+              className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
+              title={tw('backupJsonBtn')}
+            >
+              <Icon name="download" size={14} className="text-emerald-600 dark:text-emerald-400" />
+              <span className="hidden lg:inline">{tw('backupJsonBtn')}</span>
+            </button>
+          )}
 
           {canEditStructure && onOpenBuilder && (
             <button
