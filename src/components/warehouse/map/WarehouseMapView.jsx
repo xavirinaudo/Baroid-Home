@@ -284,33 +284,18 @@ const WarehouseMapView = ({
   const handleQuickDeletePallet = useCallback(
     (pallet) => {
       if (!canEdit || !pallet || !onQuickDepletePallet) return;
-      const msg =
-        lang === 'es'
-          ? `¿Vaciar totalmente ${pallet.product_name} (Lote: ${pallet.lot_number}) en ${pallet.col_label}${pallet.row_label}?`
-          : `Empty ${pallet.product_name} (Lot: ${pallet.lot_number}) at ${pallet.col_label}${pallet.row_label} to 0?`;
-      if (window.confirm(msg)) {
-        onQuickDepletePallet(pallet);
-        if (selectedPalletId === pallet.id) setSelectedPalletId(null);
-      }
+      onQuickDepletePallet(pallet);
+      if (selectedPalletId === pallet.id) setSelectedPalletId(null);
     },
-    [canEdit, onQuickDepletePallet, lang, selectedPalletId]
+    [canEdit, onQuickDepletePallet, selectedPalletId]
   );
 
   const handleCellClick = useCallback(
     (pallet, zone, colId, rowId, colLabel, rowLabel) => {
       if (!pallet) {
         if (!canEdit) return;
-        // Si hay un pallet copiado en portapapeles, pegar en 1 clic (con validación HSE)
+        // Si hay un pallet copiado en portapapeles, pegar en 1 clic en cualquier celda libre
         if (copiedPallet && onPastePallet) {
-          const prodCat =
-            catalogById.get(copiedPallet.product_id) ||
-            catalogByName.get(String(copiedPallet.product_name || '').toLowerCase());
-          const isLiquid =
-            (prodCat?.product_type || prodCat?.type || (copiedPallet.unit === 'LT' ? 'liquido' : 'solido')) === 'liquido';
-          if (isLiquid && zone === 'solidos') {
-            if (onToast) onToast(tw('hseBlockTooltip'));
-            return;
-          }
           onPastePallet({
             sector_id: activeSector.id,
             zone,
@@ -337,7 +322,7 @@ const WarehouseMapView = ({
       }
       setSelectedPalletId(pallet.id);
     },
-    [canEdit, copiedPallet, onPastePallet, catalogById, catalogByName, activeSector, onOpenReception, onToast, tw]
+    [canEdit, copiedPallet, onPastePallet, activeSector, onOpenReception]
   );
 
   const handleCellDblClick = useCallback(
@@ -354,35 +339,20 @@ const WarehouseMapView = ({
   }, []);
 
   const handleDragOver = useCallback(
-    (e, targetZone, targetOverride) => {
+    (e) => {
       if (!draggedPallet) return false;
-      const prodCat = catalogById.get(draggedPallet.product_id) || catalogByName.get(String(draggedPallet.product_name || '').toLowerCase());
-      const isLiquid = (prodCat?.product_type || prodCat?.type || (draggedPallet.unit === 'LT' ? 'liquido' : 'solido')) === 'liquido';
-      // ERR-19: Bloqueo HSE si arrastra líquido sobre zona sólidos sin bandeja
-      if (isLiquid && (targetZone === 'solidos' || targetOverride === 'solid')) {
-        e.dataTransfer.dropEffect = 'none';
-        return false;
-      }
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       return true;
     },
-    [draggedPallet, catalogById, catalogByName]
+    [draggedPallet]
   );
 
   const handleDrop = useCallback(
-    (e, targetPallet, targetZone, targetColId, targetRowId, targetColLabel, targetRowLabel, targetOverride) => {
+    (e, targetPallet, targetZone, targetColId, targetRowId, targetColLabel, targetRowLabel) => {
       e.preventDefault();
       if (!draggedPallet || !canEdit) return;
       if (targetPallet && targetPallet.id === draggedPallet.id) {
-        setDraggedPallet(null);
-        return;
-      }
-
-      const prodCat = catalogById.get(draggedPallet.product_id) || catalogByName.get(String(draggedPallet.product_name || '').toLowerCase());
-      const isLiquid = (prodCat?.product_type || prodCat?.type || (draggedPallet.unit === 'LT' ? 'liquido' : 'solido')) === 'liquido';
-      if (isLiquid && (targetZone === 'solidos' || targetOverride === 'solid')) {
-        if (onToast) onToast(tw('hseBlockTooltip'));
         setDraggedPallet(null);
         return;
       }
@@ -399,7 +369,7 @@ const WarehouseMapView = ({
       });
       setDraggedPallet(null);
     },
-    [draggedPallet, canEdit, catalogById, catalogByName, activeSector, onMoveOrSwapPallet, onToast, tw]
+    [draggedPallet, canEdit, activeSector, onMoveOrSwapPallet]
   );
 
   const handleExportCsv = () => {
@@ -1006,19 +976,18 @@ const WarehouseMapView = ({
                                 : { type: 'lot', value: lotItem.lot }
                             )
                           }
-                          className={`pl-9 pr-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          className={`pl-7 pr-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
                             isLotActive
                               ? 'bg-amber-50 dark:bg-amber-950/40'
                               : 'hover:bg-amber-50/60 dark:hover:bg-slate-800/50'
                           }`}
                         >
                           <div className="flex items-center gap-3 flex-wrap min-w-0">
-                            <span className="text-zinc-300 dark:text-slate-600 font-bold select-none">&rdsh;</span>
                             <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 font-mono text-xs font-black text-amber-700 dark:text-amber-300">
                               L: {lotItem.lot}
                             </span>
-                            <span className="text-xs font-mono font-semibold text-zinc-500 dark:text-slate-400">
-                              {lotItem.count} pallet(s) &bull; {lotItem.slots.join(', ')}
+                            <span className="text-xs font-bold text-zinc-500 dark:text-slate-400">
+                              {lotItem.count} {lotItem.count === 1 ? 'pallet' : 'pallets'}
                             </span>
                           </div>
                           <span className="text-sm font-mono font-black tabular-nums text-zinc-800 dark:text-slate-200 shrink-0 text-right">

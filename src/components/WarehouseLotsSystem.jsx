@@ -405,6 +405,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
         return {
           ...p,
           qty: nextQty,
+          unit_weight: payload.unit_weight ? Number(payload.unit_weight) : p.unit_weight,
           status: nextQty <= 0 ? 'depleted' : nextQty < Number(p.nominal_qty || nextQty) ? 'partial' : 'full'
         };
       });

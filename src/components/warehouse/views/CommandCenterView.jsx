@@ -6,12 +6,10 @@ import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
 const CommandCenterView = ({
   summary,
   loading,
-  localLegacyCount = 0,
   onOpenWarehouse,
   onOpenJoinModal,
   onOpenNewWarehouse,
   onOpenShareModal,
-  onImportLocalToActive,
   onJumpToLotTrace,
   onRefresh,
   lang = 'es'
@@ -28,22 +26,8 @@ const CommandCenterView = ({
     return warehouses.filter((w) => w.warehouse_type === typeFilter);
   }, [warehouses, typeFilter]);
 
-  const totals = useMemo(() => {
-    let pallets = 0;
-    let solidsKg = 0;
-    let liquidsLt = 0;
-    let alerts = summary?.total_in_transit || 0;
-    warehouses.forEach((w) => {
-      pallets += Number(w.active_pallets || 0);
-      solidsKg += Number(w.total_solids_kg || 0);
-      liquidsLt += Number(w.total_liquids_lt || 0);
-      alerts += Number(w.expiring_pallets || 0);
-    });
-    return { pallets, solidsKg, liquidsLt, alerts };
-  }, [warehouses, summary?.total_in_transit]);
-
-  // Agrupación de Matriz Producto x Almacén
-  const matrixRows = useMemo(() => {
+  // Agrupación para el buscador rápido "¿Dónde tengo este producto o lote?"
+  const searchableProducts = useMemo(() => {
     const map = new Map();
     productMatrix.forEach((row) => {
       const key = `${row.product_name}__${row.unit}`;
@@ -66,40 +50,13 @@ const CommandCenterView = ({
   const quickMatches = useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
     if (q.length < 2) return [];
-    return matrixRows.filter((r) => r.product_name.toLowerCase().includes(q));
-  }, [matrixRows, quickQuery]);
-
-  const handleExportMatrixCsv = () => {
-    if (matrixRows.length === 0) return;
-    const headers = [tw('productCol'), 'Unit', ...warehouses.map((w) => `${w.name} (${w.code})`), tw('networkTotalCol')];
-    const lines = [headers.join(';')];
-    matrixRows.forEach((r) => {
-      const rowCells = [
-        `"${r.product_name}"`,
-        r.unit,
-        ...warehouses.map((w) => Number(r.byWh[w.id] || 0)),
-        r.total
-      ];
-      lines.push(rowCells.join(';'));
-    });
-    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    try {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Baroid_Matriz_Almacenes_${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    } finally {
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-  };
+    return searchableProducts.filter((r) => r.product_name.toLowerCase().includes(q));
+  }, [searchableProducts, quickQuery]);
 
   const getSiteBadge = (type) => {
-    if (type === 'plant') return { label: tw('sitePlant'), cls: 'bg-red-100 dark:bg-red-950/50 text-halliburton-red border-red-200 dark:border-red-900', icon: 'factory' };
-    if (type === 'rig') return { label: tw('siteRig'), cls: 'bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900', icon: 'layers' };
-    return { label: tw('siteBase'), cls: 'bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900', icon: 'package' };
+    if (type === 'plant') return { label: tw('sitePlant'), cls: 'bg-red-100 dark:bg-red-950/50 text-halliburton-red border-red-200 dark:border-red-900' };
+    if (type === 'rig') return { label: tw('siteRig'), cls: 'bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900' };
+    return { label: tw('siteBase'), cls: 'bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900' };
   };
 
   const getRoleLabel = (role) => {
@@ -110,86 +67,7 @@ const CommandCenterView = ({
 
   return (
     <div className="space-y-5 animate-fade-in">
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white dark:bg-[#151c2c] p-4 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm">
-          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
-            {tw('kpiWarehouses')}
-          </span>
-          <div className="title-font text-3xl font-black tabular-nums text-zinc-900 dark:text-white mt-1">
-            {warehouses.length}
-          </div>
-          <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-            {totals.pallets} {tw('kpiPallets').toLowerCase()}
-          </span>
-        </div>
-
-        <div className="bg-white dark:bg-[#151c2c] p-4 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm">
-          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
-            {tw('kpiTotalSolids')}
-          </span>
-          <div className="title-font text-3xl font-black tabular-nums text-zinc-900 dark:text-white mt-1">
-            {formatQty(totals.solidsKg, lang, 0)}{' '}
-            <span className="text-sm text-halliburton-red">KG</span>
-          </div>
-          <span className="text-[11px] font-bold text-zinc-400">
-            {(totals.solidsKg / 1000).toFixed(1)} TN
-          </span>
-        </div>
-
-        <div className="bg-white dark:bg-[#151c2c] p-4 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm">
-          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
-            {tw('kpiTotalLiquids')}
-          </span>
-          <div className="title-font text-3xl font-black tabular-nums text-zinc-900 dark:text-white mt-1">
-            {formatQty(totals.liquidsLt, lang, 0)}{' '}
-            <span className="text-sm text-purple-600 dark:text-purple-400">LT</span>
-          </div>
-          <span className="text-[11px] font-bold text-zinc-400">
-            {(totals.liquidsLt / 1000).toFixed(1)} m³
-          </span>
-        </div>
-
-        <div className="bg-white dark:bg-[#151c2c] p-4 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm">
-          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
-            {tw('kpiAlerts')}
-          </span>
-          <div className={`title-font text-3xl font-black tabular-nums mt-1 ${totals.alerts > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-            {totals.alerts}
-          </div>
-          <span className="text-[11px] font-bold text-zinc-400">
-            {summary?.total_in_transit || 0} IN TRANSIT
-          </span>
-        </div>
-      </div>
-
-      {/* 1-Click Local Legacy Migration Banner */}
-      {localLegacyCount > 0 && warehouses.length > 0 && onImportLocalToActive && (
-        <div className="p-4 rounded-3xl bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-300 dark:border-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-              <Icon name="upload-cloud" size={20} />
-            </div>
-            <div>
-              <h4 className="text-sm font-black text-emerald-900 dark:text-emerald-200">
-                {tw('importLocalBannerTitle', { count: localLegacyCount })}
-              </h4>
-              <p className="text-xs font-semibold text-emerald-800/80 dark:text-emerald-300/80">
-                {tw('importLocalBannerDesc')}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onImportLocalToActive}
-            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider shadow shrink-0"
-          >
-            {tw('importLocalBtn')}
-          </button>
-        </div>
-      )}
-
-      {/* Instant Search "Where do I have X?" */}
+      {/* Buscador Rápido "¿Dónde tengo este producto o lote?" */}
       <div className="bg-white dark:bg-[#151c2c] p-4 sm:p-5 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -254,15 +132,15 @@ const CommandCenterView = ({
         )}
       </div>
 
-      {/* Authorized Warehouses Grid */}
+      {/* Tarjetas de Almacenes del Perfil */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <div className="w-1.5 h-5 bg-halliburton-red rounded-full" />
             <h3 className="text-sm font-black uppercase tracking-wider text-zinc-800 dark:text-white">
               {tw('authorizedWarehousesTitle')}
             </h3>
-            <div className="flex gap-1 ml-2">
+            <div className="flex gap-1 ml-1">
               {['all', 'plant', 'rig'].map((f) => (
                 <button
                   key={f}
@@ -439,72 +317,6 @@ const CommandCenterView = ({
           </div>
         )}
       </div>
-
-      {/* Cross-Warehouse Comparison Matrix */}
-      {matrixRows.length > 0 && warehouses.length > 0 && (
-        <div className="bg-white dark:bg-[#151c2c] rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-zinc-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <div className="w-1.5 h-5 bg-halliburton-red rounded-full" />
-              <h3 className="text-sm font-black uppercase tracking-wider text-zinc-800 dark:text-white">
-                {tw('criticalMatrixTitle')}
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={handleExportMatrixCsv}
-              className="px-3.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 text-xs font-black uppercase tracking-wider text-zinc-700 dark:text-slate-200 flex items-center gap-1.5"
-            >
-              <Icon name="download" size={13} />
-              <span>{tw('exportCsvBtn')}</span>
-            </button>
-          </div>
-
-          <div className="overflow-x-auto custom-scrollbar-thick">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-zinc-50 dark:bg-slate-900/80 border-b border-zinc-200 dark:border-slate-800 text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
-                  <th className="py-3 px-4 sticky left-0 bg-zinc-50 dark:bg-slate-900 z-10">{tw('productCol')}</th>
-                  {warehouses.map((w) => (
-                    <th key={w.id} className="py-3 px-3 text-right whitespace-nowrap">
-                      {w.name}
-                    </th>
-                  ))}
-                  <th className="py-3 px-4 text-right text-halliburton-red">{tw('networkTotalCol')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-slate-800">
-                {matrixRows.map((row) => (
-                  <tr key={`${row.product_name}-${row.unit}`} className="hover:bg-zinc-50/70 dark:hover:bg-slate-800/40">
-                    <td className="py-2.5 px-4 font-bold text-zinc-900 dark:text-white sticky left-0 bg-white dark:bg-[#151c2c] whitespace-nowrap">
-                      {row.product_name}
-                    </td>
-                    {warehouses.map((w) => {
-                      const val = Number(row.byWh[w.id] || 0);
-                      return (
-                        <td
-                          key={w.id}
-                          onClick={() => val > 0 && onOpenWarehouse(w.id, row.product_name)}
-                          className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
-                            val === 0
-                              ? 'text-zinc-300 dark:text-slate-700'
-                              : 'font-bold text-zinc-800 dark:text-slate-200 cursor-pointer hover:text-halliburton-red'
-                          }`}
-                        >
-                          {val > 0 ? `${formatQty(val, lang, 0)} ${row.unit}` : '—'}
-                        </td>
-                      );
-                    })}
-                    <td className="py-2.5 px-4 text-right font-mono font-black tabular-nums text-halliburton-red whitespace-nowrap">
-                      {formatQty(row.total, lang, 0)} {row.unit}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
