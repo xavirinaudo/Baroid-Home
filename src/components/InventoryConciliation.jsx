@@ -168,6 +168,13 @@ const InventoryConciliation = ({ isEditing, lang }) => {
         return () => clearTimeout(tId);
     }, [toastMessage]);
 
+    // Sincronización automática en vivo cuando el módulo Cloud de Almacenes actualiza el puente
+    useEffect(() => {
+        const handleCloudSync = () => setLastSyncTime(Date.now());
+        window.addEventListener('baroid:warehouse-synced', handleCloudSync);
+        return () => window.removeEventListener('baroid:warehouse-synced', handleCloudSync);
+    }, []);
+
     // Desactivar incremento por rueda del ratón en todos los inputs numéricos de la app
     useEffect(() => {
         const handleWheel = (e) => {
@@ -228,20 +235,22 @@ const InventoryConciliation = ({ isEditing, lang }) => {
             if (!rawName) return;
 
             const normKey = normalizeProductName(rawName);
+            const normUnit = String(p.unit || 'KG').toUpperCase();
+            const groupKey = `${normKey}__${normUnit}`;
 
-            if (!groupMap.has(normKey)) {
-                groupMap.set(normKey, {
+            if (!groupMap.has(groupKey)) {
+                groupMap.set(groupKey, {
                     key: normKey,
                     name: rawName,
                     totalKgL: 0,
-                    unit: String(p.unit || 'KG').toUpperCase(),
+                    unit: normUnit,
                     palletsCount: 0,
                     packageDetailsList: [],
-                    isLiquid: p.zone === 'liquidos' || p.zone === 'liquido' || String(p.unit || '').toUpperCase() === 'LT'
+                    isLiquid: p.zone === 'liquidos' || p.zone === 'liquido' || normUnit === 'LT'
                 });
             }
 
-            const item = groupMap.get(normKey);
+            const item = groupMap.get(groupKey);
             item.totalKgL += qty;
             item.palletsCount += 1;
             if (p.packageDetails && !item.packageDetailsList.includes(p.packageDetails)) {
@@ -252,8 +261,9 @@ const InventoryConciliation = ({ isEditing, lang }) => {
         // Incorporar productos con stock 0 agregados manualmente para poder conciliar
         extraZeroProducts.forEach(extraName => {
             const normKey = normalizeProductName(extraName);
-            if (!groupMap.has(normKey)) {
-                groupMap.set(normKey, {
+            const groupKey = `${normKey}__KG`;
+            if (!groupMap.has(groupKey)) {
+                groupMap.set(groupKey, {
                     key: normKey,
                     name: extraName,
                     totalKgL: 0,
@@ -266,13 +276,13 @@ const InventoryConciliation = ({ isEditing, lang }) => {
             }
         });
 
-        // Enlazar con catálogo maestro de productos para obtener factor y orden
+        // Enlazar con catálogo maestro de productos (prioridad: coincidencia exacta para evitar colisiones INVERMUL vs INVERMUL LA)
         const catalogList = products || DEFAULT_INVENTORY_PRODUCTS;
         const aggregatedList = Array.from(groupMap.values()).map(item => {
-            // Buscar en catálogo por nombre normalizado
-            const match = catalogList.find(c => {
+            const exactMatch = catalogList.find(c => normalizeProductName(c.name) === item.key);
+            const match = exactMatch || catalogList.find(c => {
                 const normC = normalizeProductName(c.name);
-                return normC === item.key || normC.includes(item.key) || item.key.includes(normC);
+                return normC.includes(item.key) || item.key.includes(normC);
             });
 
             return {

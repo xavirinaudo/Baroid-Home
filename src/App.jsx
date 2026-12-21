@@ -176,18 +176,7 @@ const App = () => {
             localStorage.setItem('baroid_app_version', CURRENT_CODE_VERSION);
         }
 
-        // Resguardo proactivo de inventario en almacenamiento multi-anillo
-        try {
-            const wh = localStorage.getItem('lmp_warehouse_state') || localStorage.getItem('lmp_warehouse_state_vault');
-            if (wh) {
-                const parsed = JSON.parse(wh);
-                if (Array.isArray(parsed.pallets) && parsed.pallets.length > 0) {
-                    localStorage.setItem('lmp_warehouse_last_known_good', wh);
-                    localStorage.setItem('lmp_warehouse_state_vault', wh);
-                    localStorage.setItem('baroid_warehouse_backup_persistent', wh);
-                }
-            }
-        } catch (e) {}
+        // El respaldo de inventario ahora corre en IndexedDB + Supabase Cloud (sin amplificación 4x en localStorage)
     }, []);
 
     useEffect(() => {
