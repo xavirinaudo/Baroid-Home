@@ -80,7 +80,13 @@ export const sendPasswordReset = async (email) => {
 
 export const updateMyPassword = async (newPassword) => {
   if (!supabase) throw new Error('Cloud not configured');
-  const { data, error } = await supabase.auth.updateUser({ password: newPassword });
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Tiempo de espera agotado al actualizar la contraseña. Reintentá en unos segundos.')), 15000)
+  );
+  const { data, error } = await Promise.race([
+    supabase.auth.updateUser({ password: newPassword }),
+    timeoutPromise
+  ]);
   if (error) throw error;
   return data;
 };

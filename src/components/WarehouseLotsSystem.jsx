@@ -172,15 +172,12 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     };
     initAuth();
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      // IMPORTANTE (Supabase v2): callback 100% síncrono para evitar deadlock con updateUser/signIn
       const nextUser = session?.user || null;
       setUser(nextUser);
       if (nextUser) {
         setIsLocalMode(false);
-        try {
-          const prof = await fetchMyProfile(nextUser.id);
-          setProfile(prof);
-        } catch (e) {}
       } else {
         setProfile(null);
       }
@@ -191,6 +188,20 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       sub?.subscription?.unsubscribe();
     };
   }, []);
+
+  // Cargar perfil fuera del callback de onAuthStateChange (libera el Auth lock de Supabase)
+  useEffect(() => {
+    if (!user?.id || isLocalMode) return;
+    let active = true;
+    fetchMyProfile(user.id)
+      .then((prof) => {
+        if (active && prof) setProfile(prof);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, isLocalMode]);
 
   // 2. Load Command Center Summary when signed in
   const loadSummary = useCallback(async () => {
@@ -1006,6 +1017,18 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
             onOpenShare={!isLocalMode ? () => setShareTargetWh(activeBundle.warehouse) : null}
             onImportJsonFile={handleImportJsonFile}
             onExportJsonBackup={handleExportJsonBackup}
+            onPastePallet={handleConfirmReception}
+            onQuickDepletePallet={(pal) =>
+              handleConfirmPalletAction({
+                opType: 'DEPLETE',
+                expectedRowVersion: pal.row_version ?? null,
+                payload: {
+                  pallet_id: pal.id,
+                  reason_code: 'VACIAR_CONSUMO',
+                  notes: 'Vaciado rápido desde mapa'
+                }
+              })
+            }
             onMoveOrSwapPallet={handleMoveOrSwap}
             onJumpToLotTrace={!isLocalMode ? (lot) => { setLotTraceInit(lot); setActiveView('lots'); } : null}
             onToast={showToast}

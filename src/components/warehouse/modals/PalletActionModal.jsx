@@ -417,17 +417,36 @@ const PalletActionModal = ({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2">
-            {canEdit && onOpenTransfer && (
-              <button
-                type="button"
-                onClick={() => { onClose(); onOpenTransfer(pallet); }}
-                className="min-h-[44px] px-3.5 rounded-2xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
-              >
-                <Icon name="truck" size={14} />
-                <span>{tw('transferBtn')}</span>
-              </button>
-            )}
+          <div className="flex items-center justify-between gap-2 pt-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const msg =
+                      lang === 'es'
+                        ? `¿Vaciar totalmente ${pallet.product_name || pallet.product} (Lote: ${pallet.lot_number || pallet.lot}) a 0?`
+                        : `Empty ${pallet.product_name || pallet.product} (Lot: ${pallet.lot_number || pallet.lot}) to 0?`;
+                    if (window.confirm(msg)) executeConfirm(true);
+                  }}
+                  className="min-h-[44px] px-3 rounded-2xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-halliburton-red border border-red-200 dark:border-red-900 text-xs font-black uppercase tracking-wider flex items-center gap-1"
+                >
+                  <Icon name="trash-2" size={13} />
+                  <span>{lang === 'es' ? 'Vaciar a 0' : 'Empty to 0'}</span>
+                </button>
+              )}
+              {canEdit && onOpenTransfer && (
+                <button
+                  type="button"
+                  onClick={() => { onClose(); onOpenTransfer(pallet); }}
+                  className="min-h-[44px] px-3 rounded-2xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-black uppercase tracking-wider flex items-center gap-1"
+                >
+                  <Icon name="truck" size={13} />
+                  <span>{tw('transferBtn')}</span>
+                </button>
+              )}
+            </div>
 
             <div className="flex gap-2 ml-auto">
               <button

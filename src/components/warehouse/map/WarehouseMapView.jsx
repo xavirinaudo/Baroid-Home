@@ -3,7 +3,7 @@ import Icon from '../../Icon';
 import PalletCell from './PalletCell';
 import PrintSheetModal from './PrintSheetModal';
 import { formatQty } from '../../../utils/decimalUtils';
-import { isTypingTarget } from '../../../utils/keyboardNavigation';
+import { isTypingTarget, useEscapeStack } from '../../../utils/keyboardNavigation';
 import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
 
 /**
@@ -32,6 +32,8 @@ const WarehouseMapView = ({
   onOpenShare,
   onImportJsonFile,
   onExportJsonBackup,
+  onPastePallet,
+  onQuickDepletePallet,
   onMoveOrSwapPallet,
   onJumpToLotTrace,
   onToast,
@@ -44,9 +46,20 @@ const WarehouseMapView = ({
   const [zoomLevel, setZoomLevel] = useState(1);
   const [sidebarTab, setSidebarTab] = useState('lot'); // 'lot' | 'consolidated'
   const [selectedPalletId, setSelectedPalletId] = useState(null);
+  const [copiedPallet, setCopiedPallet] = useState(null);
   const [focusedCoord, setFocusedCoord] = useState(null); // { zone, rIdx, cIdx }
   const [draggedPallet, setDraggedPallet] = useState(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
+
+  useEscapeStack(
+    Boolean(copiedPallet || selectedPalletId || activeFilter),
+    () => {
+      if (copiedPallet) setCopiedPallet(null);
+      else if (selectedPalletId) setSelectedPalletId(null);
+      else if (activeFilter) setActiveFilter(null);
+    },
+    15
+  );
 
   useEffect(() => {
     if (initialFilterText) setSearchQuery(initialFilterText);
@@ -121,9 +134,8 @@ const WarehouseMapView = ({
     return { totalSlots, occupied, free, pct };
   }, [activeSector, sectorPallets]);
 
-  // Resumen por Lote y Acumulado para barra lateral derecha
+  // Resumen agrupado jerárquicamente: Producto (Nivel 1) -> Lotes de ese producto (Nivel 2)
   const stockSummary = useMemo(() => {
-    const byLot = new Map();
     const byProd = new Map();
 
     sectorPallets.forEach((p) => {
@@ -131,32 +143,44 @@ const WarehouseMapView = ({
       const prod = p.product_name || p.product;
       const lot = p.lot_number || p.lot || 'S/L';
       const unit = p.unit || 'KG';
-
-      const lotKey = `${prod}__${lot}__${unit}`;
-      if (!byLot.has(lotKey)) {
-        byLot.set(lotKey, { product: prod, lot, unit, qty: 0, count: 0, slots: [] });
-      }
-      const lEntry = byLot.get(lotKey);
-      lEntry.qty += qty;
-      lEntry.count += 1;
-      lEntry.slots.push(`${p.col_label}${p.row_label}`);
+      const prodDef = catalogById.get(p.product_id) || catalogByName.get(String(prod || '').toLowerCase());
+      const color = prodDef?.color_hex || prodDef?.color || '#CC0000';
 
       const prodKey = `${prod}__${unit}`;
       if (!byProd.has(prodKey)) {
-        byProd.set(prodKey, { product: prod, unit, qty: 0, count: 0, lots: new Set(), slots: [] });
+        byProd.set(prodKey, {
+          product: prod,
+          unit,
+          color,
+          qty: 0,
+          count: 0,
+          lotsMap: new Map()
+        });
       }
       const pEntry = byProd.get(prodKey);
       pEntry.qty += qty;
       pEntry.count += 1;
-      pEntry.lots.add(lot);
-      pEntry.slots.push(`${p.col_label}${p.row_label}`);
+
+      if (!pEntry.lotsMap.has(lot)) {
+        pEntry.lotsMap.set(lot, { product: prod, lot, unit, qty: 0, count: 0, slots: [] });
+      }
+      const lEntry = pEntry.lotsMap.get(lot);
+      lEntry.qty += qty;
+      lEntry.count += 1;
+      lEntry.slots.push(`${p.col_label}${p.row_label}`);
     });
 
-    return {
-      byLot: Array.from(byLot.values()).sort((a, b) => a.product.localeCompare(b.product) || a.lot.localeCompare(b.lot)),
-      byProd: Array.from(byProd.values()).sort((a, b) => a.product.localeCompare(b.product))
-    };
-  }, [sectorPallets]);
+    const groupedProducts = Array.from(byProd.values())
+      .map((p) => ({
+        ...p,
+        lots: Array.from(p.lotsMap.values()).sort((a, b) => a.lot.localeCompare(b.lot))
+      }))
+      .sort((a, b) => a.product.localeCompare(b.product));
+
+    const totalLotsCount = groupedProducts.reduce((acc, p) => acc + p.lots.length, 0);
+
+    return { groupedProducts, totalLotsCount };
+  }, [sectorPallets, catalogById, catalogByName]);
 
   // Navegación 2D por flechas del teclado + Enter en el mapa (sin borrar con Backspace/Delete - ERR-08)
   useEffect(() => {
@@ -197,6 +221,16 @@ const WarehouseMapView = ({
             rowLabel: row.label
           });
         }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectedPallet && canEdit) {
+        e.preventDefault();
+        setCopiedPallet(selectedPallet);
+        if (onToast) {
+          onToast(
+            lang === 'es'
+              ? `📋 Copiado: ${selectedPallet.product_name} (Lote: ${selectedPallet.lot_number}). Hacé clic en cualquier celda libre (+) para pegar.`
+              : `📋 Copied: ${selectedPallet.product_name} (Lot: ${selectedPallet.lot_number}). Click any empty slot (+) to paste.`
+          );
+        }
       } else if (e.key.toLowerCase() === 'n' && canEdit) {
         e.preventDefault();
         openFirstFreeSlot();
@@ -232,16 +266,78 @@ const WarehouseMapView = ({
     if (onToast) onToast(lang === 'es' ? 'No hay celdas libres en este sector.' : 'No free slots in this sector.');
   };
 
+  const handleCopyPallet = useCallback(
+    (pallet) => {
+      if (!canEdit || !pallet) return;
+      setCopiedPallet(pallet);
+      if (onToast) {
+        onToast(
+          lang === 'es'
+            ? `📋 Copiado: ${pallet.product_name} (Lote: ${pallet.lot_number}). Hacé clic en cualquier celda libre (+) para pegar.`
+            : `📋 Copied: ${pallet.product_name} (Lot: ${pallet.lot_number}). Click any empty slot (+) to paste.`
+        );
+      }
+    },
+    [canEdit, onToast, lang]
+  );
+
+  const handleQuickDeletePallet = useCallback(
+    (pallet) => {
+      if (!canEdit || !pallet || !onQuickDepletePallet) return;
+      const msg =
+        lang === 'es'
+          ? `¿Vaciar totalmente ${pallet.product_name} (Lote: ${pallet.lot_number}) en ${pallet.col_label}${pallet.row_label}?`
+          : `Empty ${pallet.product_name} (Lot: ${pallet.lot_number}) at ${pallet.col_label}${pallet.row_label} to 0?`;
+      if (window.confirm(msg)) {
+        onQuickDepletePallet(pallet);
+        if (selectedPalletId === pallet.id) setSelectedPalletId(null);
+      }
+    },
+    [canEdit, onQuickDepletePallet, lang, selectedPalletId]
+  );
+
   const handleCellClick = useCallback(
     (pallet, zone, colId, rowId, colLabel, rowLabel) => {
       if (!pallet) {
         if (!canEdit) return;
+        // Si hay un pallet copiado en portapapeles, pegar en 1 clic (con validación HSE)
+        if (copiedPallet && onPastePallet) {
+          const prodCat =
+            catalogById.get(copiedPallet.product_id) ||
+            catalogByName.get(String(copiedPallet.product_name || '').toLowerCase());
+          const isLiquid =
+            (prodCat?.product_type || prodCat?.type || (copiedPallet.unit === 'LT' ? 'liquido' : 'solido')) === 'liquido';
+          if (isLiquid && zone === 'solidos') {
+            if (onToast) onToast(tw('hseBlockTooltip'));
+            return;
+          }
+          onPastePallet({
+            sector_id: activeSector.id,
+            zone,
+            col_id: colId,
+            row_id: rowId,
+            col_label: colLabel,
+            row_label: rowLabel,
+            product_id: copiedPallet.product_id,
+            product_name: copiedPallet.product_name,
+            lot_number: copiedPallet.lot_number,
+            qty: Number(copiedPallet.qty ?? copiedPallet.quantity ?? 0),
+            nominal_qty: Number(copiedPallet.nominal_qty ?? copiedPallet.capacityNominal ?? copiedPallet.qty ?? 0),
+            unit: copiedPallet.unit,
+            unit_weight: Number(copiedPallet.unit_weight ?? copiedPallet.unitWeight ?? 25),
+            package_details: copiedPallet.package_details || '',
+            expiry_date: copiedPallet.expiry_date || null,
+            remito_number: copiedPallet.remito_ref || '',
+            notes: `Copiado desde ${copiedPallet.col_label}${copiedPallet.row_label}`
+          });
+          return;
+        }
         onOpenReception({ zone, colId, rowId, colLabel, rowLabel });
         return;
       }
       setSelectedPalletId(pallet.id);
     },
-    [canEdit, onOpenReception]
+    [canEdit, copiedPallet, onPastePallet, catalogById, catalogByName, activeSector, onOpenReception, onToast, tw]
   );
 
   const handleCellDblClick = useCallback(
@@ -259,16 +355,17 @@ const WarehouseMapView = ({
 
   const handleDragOver = useCallback(
     (e, targetZone, targetOverride) => {
-      if (!draggedPallet) return;
+      if (!draggedPallet) return false;
       const prodCat = catalogById.get(draggedPallet.product_id) || catalogByName.get(String(draggedPallet.product_name || '').toLowerCase());
       const isLiquid = (prodCat?.product_type || prodCat?.type || (draggedPallet.unit === 'LT' ? 'liquido' : 'solido')) === 'liquido';
       // ERR-19: Bloqueo HSE si arrastra líquido sobre zona sólidos sin bandeja
       if (isLiquid && (targetZone === 'solidos' || targetOverride === 'solid')) {
         e.dataTransfer.dropEffect = 'none';
-        return;
+        return false;
       }
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
+      return true;
     },
     [draggedPallet, catalogById, catalogByName]
   );
@@ -566,6 +663,38 @@ const WarehouseMapView = ({
         </div>
       </div>
 
+      {/* Banner Modo Copiar Activo (1 clic en celda libre para pegar) */}
+      {copiedPallet && canEdit && (
+        <div className="p-3 bg-blue-50 dark:bg-blue-950/50 border-2 border-blue-400 dark:border-blue-600 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-md">
+          <div className="flex items-center gap-3 text-xs">
+            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <Icon name="copy" size={16} />
+            </div>
+            <div>
+              <span className="font-black text-blue-700 dark:text-blue-300 uppercase tracking-wider">
+                {lang === 'es' ? 'Modo Copiar Activo:' : 'Copy Mode Active:'}
+              </span>
+              <span className="font-black text-zinc-900 dark:text-white ml-2">{copiedPallet.product_name}</span>
+              <span className="mx-1.5 text-zinc-400">&bull;</span>
+              <span className="font-mono font-black text-amber-600 dark:text-amber-400">L: {copiedPallet.lot_number}</span>
+              <span className="ml-1.5 font-mono font-bold text-zinc-600 dark:text-slate-300">
+                ({formatQty(copiedPallet.qty, lang)} {copiedPallet.unit})
+              </span>
+              <span className="text-zinc-500 dark:text-slate-400 ml-2 italic">
+                {lang === 'es' ? 'Hacé clic en cualquier celda libre para pegar (Esc para salir).' : 'Click any free slot to paste (Esc to exit).'}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCopiedPallet(null)}
+            className="px-3.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white rounded-xl text-xs font-black uppercase tracking-wider"
+          >
+            {tw('cancelBtn')} (Esc)
+          </button>
+        </div>
+      )}
+
       {/* Selected Pallet Contextual Action Bar */}
       {selectedPallet && (
         <div className="p-3 rounded-2xl bg-zinc-900 text-white flex flex-wrap items-center justify-between gap-2 shadow-lg border border-sky-500/40">
@@ -586,7 +715,17 @@ const WarehouseMapView = ({
                 onClick={() => onOpenPalletAction(selectedPallet)}
                 className="px-3 py-1.5 rounded-xl bg-halliburton-red hover:bg-red-700 text-white text-xs font-black uppercase"
               >
-                {tw('consumeTab')}
+                {lang === 'es' ? 'Consumir / Editar' : 'Consume / Edit'}
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => handleCopyPallet(selectedPallet)}
+                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black uppercase flex items-center gap-1"
+              >
+                <Icon name="copy" size={12} />
+                <span>{lang === 'es' ? 'Copiar' : 'Copy'}</span>
               </button>
             )}
             {canEdit && onOpenTransfer && (
@@ -596,6 +735,16 @@ const WarehouseMapView = ({
                 className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase"
               >
                 {tw('transferBtn')}
+              </button>
+            )}
+            {canEdit && onQuickDepletePallet && (
+              <button
+                type="button"
+                onClick={() => handleQuickDeletePallet(selectedPallet)}
+                className="px-3 py-1.5 rounded-xl bg-red-900/80 hover:bg-red-700 text-white text-xs font-black uppercase flex items-center gap-1"
+              >
+                <Icon name="trash-2" size={12} />
+                <span>{lang === 'es' ? 'Vaciar' : 'Empty'}</span>
               </button>
             )}
             {onJumpToLotTrace && (
@@ -728,14 +877,18 @@ const WarehouseMapView = ({
                               isDimmed={isDimmed}
                               isHighlighted={isHighlighted}
                               canEdit={canEdit}
+                              hasCopiedPallet={Boolean(copiedPallet)}
                               editingBy={editingBySlot.get(slotKey) || null}
                               trayLabel={tw('trayLabel')}
                               freeLabel={tw('freeLabel')}
                               aisleLabel={tw('aisleLabel')}
                               deadLabel={tw('deadLabel')}
-                              hseBlockTooltip={tw('hseBlockTooltip')}
+                              dropHereLabel={tw('dropHereLabel')}
+                              swapWithLabel={tw('swapWithLabel')}
                               onClick={handleCellClick}
                               onDoubleClick={handleCellDblClick}
+                              onCopyPallet={handleCopyPallet}
+                              onQuickDeletePallet={handleQuickDeletePallet}
                               onDragStart={handleDragStart}
                               onDragOver={handleDragOver}
                               onDrop={handleDrop}
@@ -753,7 +906,7 @@ const WarehouseMapView = ({
         })}
       </div>
 
-      {/* Resumen de Lotes y Productos debajo del mapa en formato listado completo */}
+      {/* Resumen de Lotes y Productos debajo del mapa — Agrupado Jerárquicamente (Producto -> Lotes) */}
       <div className="bg-white dark:bg-[#151c2c] p-5 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm space-y-4 w-full">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-slate-800">
           <div className="flex items-center gap-3 flex-wrap">
@@ -777,7 +930,7 @@ const WarehouseMapView = ({
                   sidebarTab === 'lot' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'
                 }`}
               >
-                {tw('stockByLotTab')} ({stockSummary.byLot.length})
+                {tw('stockByLotTab')} ({stockSummary.totalLotsCount})
               </button>
               <button
                 type="button"
@@ -786,95 +939,135 @@ const WarehouseMapView = ({
                   sidebarTab === 'consolidated' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'
                 }`}
               >
-                {tw('consolidatedTab')} ({stockSummary.byProd.length})
+                {tw('consolidatedTab')} ({stockSummary.groupedProducts.length})
               </button>
             </div>
           </div>
         </div>
 
-        <div className="overflow-x-auto custom-scrollbar-thick">
-          {sidebarTab === 'lot' ? (
-            stockSummary.byLot.length === 0 ? (
-              <p className="text-xs font-bold text-zinc-400 text-center py-6">{tw('noResults')}</p>
-            ) : (
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="bg-zinc-50 dark:bg-slate-900/70 border-b border-zinc-200 dark:border-slate-800 text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
-                    <th className="py-2.5 px-4">{tw('productCol')}</th>
-                    <th className="py-2.5 px-3">{tw('lotNumberLabel')}</th>
-                    <th className="py-2.5 px-3">{tw('positionsCol')}</th>
-                    <th className="py-2.5 px-4 text-right">{tw('stockTotalCol')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-slate-800">
-                  {stockSummary.byLot.map((item) => {
-                    const isActiveRow = activeFilter?.type === 'lot' && activeFilter.value === item.lot;
-                    return (
-                      <tr
-                        key={`${item.product}-${item.lot}`}
-                        onClick={() => setActiveFilter((prev) => (prev?.type === 'lot' && prev.value === item.lot ? null : { type: 'lot', value: item.lot }))}
-                        className={`cursor-pointer transition-colors ${
-                          isActiveRow
-                            ? 'bg-amber-50 dark:bg-amber-950/40'
-                            : 'hover:bg-zinc-50/80 dark:hover:bg-slate-800/50'
-                        }`}
-                      >
-                        <td className="py-2.5 px-4 font-black text-zinc-900 dark:text-white">{item.product}</td>
-                        <td className="py-2.5 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">{item.lot}</td>
-                        <td className="py-2.5 px-3 text-xs font-mono font-bold text-zinc-500 dark:text-slate-400">
-                          {item.count} pallet(s) &bull; {item.slots.join(', ')}
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-mono font-black tabular-nums text-zinc-900 dark:text-white whitespace-nowrap">
-                          {formatQty(item.qty, lang)} {item.unit}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )
-          ) : stockSummary.byProd.length === 0 ? (
-            <p className="text-xs font-bold text-zinc-400 text-center py-6">{tw('noResults')}</p>
-          ) : (
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-zinc-50 dark:bg-slate-900/70 border-b border-zinc-200 dark:border-slate-800 text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
-                  <th className="py-2.5 px-4">{tw('productCol')}</th>
-                  <th className="py-2.5 px-3">Lotes</th>
-                  <th className="py-2.5 px-3">{tw('positionsCol')}</th>
-                  <th className="py-2.5 px-4 text-right">{tw('stockTotalCol')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-slate-800">
-                {stockSummary.byProd.map((item) => {
-                  const isActiveRow = activeFilter?.type === 'product' && activeFilter.value === item.product;
-                  return (
-                    <tr
-                      key={`${item.product}-${item.unit}`}
-                      onClick={() => setActiveFilter((prev) => (prev?.type === 'product' && prev.value === item.product ? null : { type: 'product', value: item.product }))}
-                      className={`cursor-pointer transition-colors ${
-                        isActiveRow
-                          ? 'bg-amber-50 dark:bg-amber-950/40'
-                          : 'hover:bg-zinc-50/80 dark:hover:bg-slate-800/50'
-                      }`}
-                    >
-                      <td className="py-2.5 px-4 font-black text-zinc-900 dark:text-white">{item.product}</td>
-                      <td className="py-2.5 px-3 text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
-                        {Array.from(item.lots).join(', ')}
-                      </td>
-                      <td className="py-2.5 px-3 text-xs font-mono font-bold text-zinc-500 dark:text-slate-400">
-                        {item.count} pallet(s)
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-mono font-black tabular-nums text-halliburton-red whitespace-nowrap">
-                        {formatQty(item.qty, lang)} {item.unit}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
+        {stockSummary.groupedProducts.length === 0 ? (
+          <p className="text-xs font-bold text-zinc-400 text-center py-6">{tw('noResults')}</p>
+        ) : sidebarTab === 'lot' ? (
+          /* Vista Jerárquica: Nivel 1 = Producto resaltado | Nivel 2 = Sub-filas de Lotes con hover suave */
+          <div className="space-y-3">
+            {stockSummary.groupedProducts.map((prod) => {
+              const isProdActive = activeFilter?.type === 'product' && activeFilter.value === prod.product;
+              return (
+                <div
+                  key={`${prod.product}-${prod.unit}`}
+                  className={`rounded-2xl border overflow-hidden transition-all ${
+                    isProdActive
+                      ? 'border-halliburton-red ring-2 ring-halliburton-red/20'
+                      : 'border-zinc-200 dark:border-slate-800'
+                  }`}
+                >
+                  {/* Nivel 1: Encabezado de Producto Resaltado */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveFilter((prev) =>
+                        prev?.type === 'product' && prev.value === prod.product
+                          ? null
+                          : { type: 'product', value: prod.product }
+                      )
+                    }
+                    className="w-full px-4 py-3 bg-zinc-50 dark:bg-slate-900/90 hover:bg-zinc-100/90 dark:hover:bg-slate-800/80 transition-colors flex items-center justify-between gap-3 text-left border-b border-zinc-200/80 dark:border-slate-800"
+                    style={{ borderLeft: `5px solid ${prod.color}` }}
+                  >
+                    <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                      <span
+                        className="w-3 h-3 rounded-full shrink-0 shadow-sm"
+                        style={{ backgroundColor: prod.color }}
+                      />
+                      <span className="text-base font-black uppercase tracking-tight text-zinc-900 dark:text-white">
+                        {prod.product}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-zinc-200 dark:border-slate-700 text-[11px] font-bold text-zinc-500 dark:text-slate-400">
+                        {prod.lots.length} {prod.lots.length === 1 ? 'lote' : 'lotes'} &bull; {prod.count} pallet(s)
+                      </span>
+                    </div>
+                    <span className="text-base font-mono font-black tabular-nums text-zinc-900 dark:text-white shrink-0">
+                      {formatQty(prod.qty, lang)}{' '}
+                      <span className="text-xs text-halliburton-red">{prod.unit}</span>
+                    </span>
+                  </button>
+
+                  {/* Nivel 2: Sub-filas indentadas de Lotes con hover sutil */}
+                  <div className="divide-y divide-zinc-100 dark:divide-slate-800/80 bg-white dark:bg-[#151c2c]">
+                    {prod.lots.map((lotItem) => {
+                      const isLotActive = activeFilter?.type === 'lot' && activeFilter.value === lotItem.lot;
+                      return (
+                        <div
+                          key={`${prod.product}-${lotItem.lot}`}
+                          onClick={() =>
+                            setActiveFilter((prev) =>
+                              prev?.type === 'lot' && prev.value === lotItem.lot
+                                ? null
+                                : { type: 'lot', value: lotItem.lot }
+                            )
+                          }
+                          className={`pl-9 pr-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            isLotActive
+                              ? 'bg-amber-50 dark:bg-amber-950/40'
+                              : 'hover:bg-amber-50/60 dark:hover:bg-slate-800/50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 flex-wrap min-w-0">
+                            <span className="text-zinc-300 dark:text-slate-600 font-bold select-none">&rdsh;</span>
+                            <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 font-mono text-xs font-black text-amber-700 dark:text-amber-300">
+                              L: {lotItem.lot}
+                            </span>
+                            <span className="text-xs font-mono font-semibold text-zinc-500 dark:text-slate-400">
+                              {lotItem.count} pallet(s) &bull; {lotItem.slots.join(', ')}
+                            </span>
+                          </div>
+                          <span className="text-sm font-mono font-black tabular-nums text-zinc-800 dark:text-slate-200 shrink-0 text-right">
+                            {formatQty(lotItem.qty, lang)} {lotItem.unit}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          /* Vista Acumulada compacta por Producto */
+          <div className="divide-y divide-zinc-100 dark:divide-slate-800 rounded-2xl border border-zinc-200 dark:border-slate-800 overflow-hidden">
+            {stockSummary.groupedProducts.map((prod) => {
+              const isProdActive = activeFilter?.type === 'product' && activeFilter.value === prod.product;
+              return (
+                <div
+                  key={`${prod.product}-${prod.unit}`}
+                  onClick={() =>
+                    setActiveFilter((prev) =>
+                      prev?.type === 'product' && prev.value === prod.product
+                        ? null
+                        : { type: 'product', value: prod.product }
+                    )
+                  }
+                  style={{ borderLeft: `5px solid ${prod.color}` }}
+                  className={`px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                    isProdActive
+                      ? 'bg-amber-50 dark:bg-amber-950/40'
+                      : 'hover:bg-amber-50/50 dark:hover:bg-slate-800/50'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-black uppercase text-zinc-900 dark:text-white">{prod.product}</div>
+                    <div className="text-xs text-zinc-500 dark:text-slate-400 font-semibold">
+                      {prod.count} pallet(s) &bull; {prod.lots.length} {prod.lots.length === 1 ? 'lote' : 'lotes'} ({prod.lots.map((l) => l.lot).join(', ')})
+                    </div>
+                  </div>
+                  <span className="text-base font-mono font-black tabular-nums text-halliburton-red shrink-0">
+                    {formatQty(prod.qty, lang)} {prod.unit}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Modal Vista Preliminar A4 Horizontal (1 sola hoja para conteo físico) */}
