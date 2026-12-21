@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baroid-hub-v3';
+const CACHE_NAME = 'baroid-hub-v4';
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -14,12 +14,18 @@ self.addEventListener('activate', event => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', event => {
   if (!event.request.url.startsWith('http')) return;
+  // Never intercept non-GET requests or external APIs (Supabase REST/Auth/Realtime, Analytics)
+  if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin !== self.location.origin || reqUrl.hostname.includes('supabase.co')) {
+    return;
+  }
 
   // Exclude version.json from service worker caching entirely to check for updates reliably
   if (event.request.url.includes('version.json')) {
