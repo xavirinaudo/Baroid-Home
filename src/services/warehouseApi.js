@@ -78,6 +78,13 @@ export const sendPasswordReset = async (email) => {
   if (error) throw error;
 };
 
+export const updateMyPassword = async (newPassword) => {
+  if (!supabase) throw new Error('Cloud not configured');
+  const { data, error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw error;
+  return data;
+};
+
 export const fetchMyProfile = async (userId) => {
   if (!supabase || !userId) return null;
   const { data, error } = await supabase

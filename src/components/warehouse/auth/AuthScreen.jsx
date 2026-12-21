@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import Icon from '../../Icon';
-import { signInOperator, signUpOperator, sendPasswordReset } from '../../../services/warehouseApi';
+import { signInOperator, signUpOperator, sendPasswordReset, updateMyPassword } from '../../../services/warehouseApi';
 import { handleKeyDownEnterNext, useEscapeStack } from '../../../utils/keyboardNavigation';
 import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
 
@@ -12,10 +12,11 @@ const AuthScreen = ({
   onClose
 }) => {
   const tw = useWarehouseI18n(lang);
-  const [mode, setMode] = useState('login'); // 'login' | 'signup' | 'reset'
+  const [mode, setMode] = useState('login'); // 'login' | 'signup' | 'reset' | 'change_password'
   const [signupStep, setSignupStep] = useState(1);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -51,6 +52,11 @@ const AuthScreen = ({
           setBusy(false);
           return;
         }
+        if (password !== confirmPassword) {
+          setErrorMsg(tw('passwordMismatchError'));
+          setBusy(false);
+          return;
+        }
         const res = await signUpOperator({ firstName, lastName, identifier, password, company });
         if (res.session && onSuccess) {
           onSuccess(res.user);
@@ -63,6 +69,21 @@ const AuthScreen = ({
           );
           setMode('login');
         }
+      } else if (mode === 'change_password') {
+        if (password.length < 8) {
+          setErrorMsg(lang === 'es' ? 'La contraseña debe tener al menos 8 caracteres.' : 'Password must be at least 8 characters.');
+          setBusy(false);
+          return;
+        }
+        if (password !== confirmPassword) {
+          setErrorMsg(tw('passwordMismatchError'));
+          setBusy(false);
+          return;
+        }
+        await updateMyPassword(password);
+        setPassword('');
+        setConfirmPassword('');
+        setInfoMsg(tw('passwordUpdatedMsg'));
       } else if (mode === 'reset') {
         await sendPasswordReset(identifier);
         setInfoMsg(tw('resetSentMsg'));
@@ -116,6 +137,34 @@ const AuthScreen = ({
             </button>
           )}
         </div>
+
+        {/* Mode Tabs (Switch Operator vs Change My Password when logged in) */}
+        {isSwitchMode && (
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-zinc-100 dark:bg-slate-900 border border-zinc-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => { setMode('login'); setErrorMsg(''); setInfoMsg(''); setPassword(''); setConfirmPassword(''); }}
+              className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                mode === 'login'
+                  ? 'bg-halliburton-red text-white shadow-md'
+                  : 'text-zinc-600 dark:text-slate-400 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+            >
+              {tw('switchUserTab')}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMode('change_password'); setErrorMsg(''); setInfoMsg(''); setPassword(''); setConfirmPassword(''); }}
+              className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                mode === 'change_password'
+                  ? 'bg-halliburton-red text-white shadow-md'
+                  : 'text-zinc-600 dark:text-slate-400 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+            >
+              {tw('changePasswordTab')}
+            </button>
+          </div>
+        )}
 
         {/* Mode Tabs */}
         {!isSwitchMode && mode !== 'reset' && (
@@ -219,20 +268,22 @@ const AuthScreen = ({
             </>
           )}
 
-          {mode === 'signup' && signupStep === 2 && (
+          {((mode === 'signup' && signupStep === 2) || mode === 'change_password') && (
             <>
-              <div>
-                <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
-                  {tw('companyLabel')}
-                </label>
-                <input
-                  type="text"
-                  value={company}
-                  onChange={(e) => setCompany(e.target.value)}
-                  onKeyDown={handleKeyDownEnterNext}
-                  className="w-full min-h-[44px] input-style text-base font-semibold"
-                />
-              </div>
+              {mode === 'signup' && (
+                <div>
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
+                    {tw('companyLabel')}
+                  </label>
+                  <input
+                    type="text"
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                    onKeyDown={handleKeyDownEnterNext}
+                    className="w-full min-h-[44px] input-style text-base font-semibold"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
                   {tw('passwordLabel')}
@@ -245,8 +296,7 @@ const AuthScreen = ({
                     minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    onKeyDown={(e) => handleKeyDownEnterNext(e, { onLastFieldSubmit: handleSubmit })}
-                    data-submit-on-enter="true"
+                    onKeyDown={handleKeyDownEnterNext}
                     className="w-full min-h-[44px] input-style text-base font-semibold pr-12"
                     placeholder={tw('passwordPlaceholder')}
                   />
@@ -259,6 +309,41 @@ const AuthScreen = ({
                     <Icon name={showPass ? 'eye-off' : 'eye'} size={18} />
                   </button>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
+                  {tw('confirmPasswordLabel')}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onKeyDown={(e) => handleKeyDownEnterNext(e, { onLastFieldSubmit: handleSubmit })}
+                    data-submit-on-enter="true"
+                    className={`w-full min-h-[44px] input-style text-base font-semibold pr-12 ${
+                      confirmPassword.length > 0
+                        ? password === confirmPassword
+                          ? 'border-emerald-500'
+                          : 'border-red-500'
+                        : ''
+                    }`}
+                    placeholder={tw('passwordPlaceholder')}
+                  />
+                </div>
+                {confirmPassword.length > 0 && (
+                  <p
+                    className={`mt-1 text-xs font-bold flex items-center gap-1 ${
+                      password === confirmPassword ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    <Icon name={password === confirmPassword ? 'check-circle' : 'alert-circle'} size={13} />
+                    <span>{password === confirmPassword ? tw('passwordMatchOk') : tw('passwordMismatchError')}</span>
+                  </p>
+                )}
               </div>
             </>
           )}
@@ -321,8 +406,8 @@ const AuthScreen = ({
             )}
             <button
               type="submit"
-              disabled={busy}
-              className="flex-1 min-h-[46px] btn-primary rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
+              disabled={busy || (((mode === 'signup' && signupStep === 2) || mode === 'change_password') && (password.length < 8 || password !== confirmPassword))}
+              className="flex-1 min-h-[46px] btn-primary rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {busy ? (
                 <span>{tw('loadingLabel')}</span>
@@ -335,6 +420,11 @@ const AuthScreen = ({
                 <>
                   <Icon name="user-plus" size={16} />
                   <span>{tw('signUpBtn')}</span>
+                </>
+              ) : mode === 'change_password' ? (
+                <>
+                  <Icon name="key" size={16} />
+                  <span>{tw('updatePasswordBtn')}</span>
                 </>
               ) : mode === 'reset' ? (
                 <span>{tw('forgotPasswordBtn')}</span>

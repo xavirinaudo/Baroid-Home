@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import Icon from '../../Icon';
 import PalletCell from './PalletCell';
+import PrintSheetModal from './PrintSheetModal';
 import { formatQty } from '../../../utils/decimalUtils';
 import { isTypingTarget } from '../../../utils/keyboardNavigation';
 import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
@@ -45,6 +46,7 @@ const WarehouseMapView = ({
   const [selectedPalletId, setSelectedPalletId] = useState(null);
   const [focusedCoord, setFocusedCoord] = useState(null); // { zone, rIdx, cIdx }
   const [draggedPallet, setDraggedPallet] = useState(null);
+  const [showPrintModal, setShowPrintModal] = useState(false);
 
   useEffect(() => {
     if (initialFilterText) setSearchQuery(initialFilterText);
@@ -132,20 +134,22 @@ const WarehouseMapView = ({
 
       const lotKey = `${prod}__${lot}__${unit}`;
       if (!byLot.has(lotKey)) {
-        byLot.set(lotKey, { product: prod, lot, unit, qty: 0, count: 0 });
+        byLot.set(lotKey, { product: prod, lot, unit, qty: 0, count: 0, slots: [] });
       }
       const lEntry = byLot.get(lotKey);
       lEntry.qty += qty;
       lEntry.count += 1;
+      lEntry.slots.push(`${p.col_label}${p.row_label}`);
 
       const prodKey = `${prod}__${unit}`;
       if (!byProd.has(prodKey)) {
-        byProd.set(prodKey, { product: prod, unit, qty: 0, count: 0, lots: new Set() });
+        byProd.set(prodKey, { product: prod, unit, qty: 0, count: 0, lots: new Set(), slots: [] });
       }
       const pEntry = byProd.get(prodKey);
       pEntry.qty += qty;
       pEntry.count += 1;
       pEntry.lots.add(lot);
+      pEntry.slots.push(`${p.col_label}${p.row_label}`);
     });
 
     return {
@@ -401,6 +405,16 @@ const WarehouseMapView = ({
 
           <button
             type="button"
+            onClick={() => setShowPrintModal(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 rounded-xl text-xs font-black uppercase tracking-wider shadow-sm transition-all"
+            title={tw('printPreviewTitle')}
+          >
+            <Icon name="printer" size={14} />
+            <span>{tw('printSheetBtn')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportCsv}
             className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
           >
@@ -604,247 +618,276 @@ const WarehouseMapView = ({
         </div>
       )}
 
-      {/* Main Split: Grid Canvas + Right Stock Summary Sidebar */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <div className="xl:col-span-9 space-y-4">
-          {zoneEntries.map(([zKey, zCfg]) => {
-            const cols = zCfg.col_ids || [];
-            const rows = zCfg.row_ids || [];
-            const zoneTitle =
-              zKey === 'solidos'
-                ? tw('solidsZoneTitle')
-                : zKey === 'liquidos'
-                  ? tw('liquidsZoneTitle')
-                  : tw('mixedZoneTitle');
+      {/* Full-Width Warehouse Canvas (100% width for maximum visibility) */}
+      <div className="space-y-4 w-full">
+        {zoneEntries.map(([zKey, zCfg]) => {
+          const cols = zCfg.col_ids || [];
+          const rows = zCfg.row_ids || [];
+          const zoneTitle =
+            zKey === 'solidos'
+              ? tw('solidsZoneTitle')
+              : zKey === 'liquidos'
+                ? tw('liquidsZoneTitle')
+                : tw('mixedZoneTitle');
 
-            return (
-              <div
-                key={zKey}
-                className="bg-white dark:bg-[#151c2c] p-4 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-xs font-black uppercase tracking-wider px-3 py-1 rounded-xl ${
-                      zKey === 'liquidos'
-                        ? 'bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300'
-                        : 'bg-zinc-100 dark:bg-slate-800 text-zinc-700 dark:text-slate-200'
-                    }`}
-                  >
-                    {zoneTitle}
-                  </span>
-                  <span className="text-[11px] font-mono font-bold text-zinc-400">
-                    {rows.length} × {cols.length}
-                  </span>
-                </div>
+          return (
+            <div
+              key={zKey}
+              className="bg-white dark:bg-[#151c2c] p-4 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm space-y-3 w-full"
+            >
+              <div className="flex items-center justify-between">
+                <span
+                  className={`text-xs font-black uppercase tracking-wider px-3 py-1 rounded-xl ${
+                    zKey === 'liquidos'
+                      ? 'bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300'
+                      : 'bg-zinc-100 dark:bg-slate-800 text-zinc-700 dark:text-slate-200'
+                  }`}
+                >
+                  {zoneTitle}
+                </span>
+                <span className="text-[11px] font-mono font-bold text-zinc-400">
+                  {rows.length} × {cols.length}
+                </span>
+              </div>
 
-                <div className="overflow-x-auto custom-scrollbar-thick pb-2">
-                  <div className="inline-block">
-                    {/* Column Headers */}
-                    <div className="flex items-center gap-2 mb-1.5 pl-9">
-                      {cols.map((col) => (
-                        <div
-                          key={col.id}
-                          style={{ width: `${cardWidth}px`, minWidth: `${cardWidth}px` }}
-                          className="text-center text-xs font-mono font-black text-zinc-400 dark:text-slate-500 uppercase"
-                        >
-                          {col.label}
+              <div className="overflow-x-auto custom-scrollbar-thick pb-2">
+                <div className="inline-block min-w-full">
+                  {/* Column Headers */}
+                  <div className="flex items-center gap-2 mb-1.5 pl-9">
+                    {cols.map((col) => (
+                      <div
+                        key={col.id}
+                        style={{ width: `${cardWidth}px`, minWidth: `${cardWidth}px` }}
+                        className="text-center text-xs font-mono font-black text-zinc-400 dark:text-slate-500 uppercase"
+                      >
+                        {col.label}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Rows */}
+                  <div className="space-y-2">
+                    {rows.map((row, rIdx) => (
+                      <div key={row.id} className="flex items-center gap-2">
+                        <div className="w-7 text-center text-xs font-mono font-black text-zinc-400 dark:text-slate-500 shrink-0">
+                          {row.label}
                         </div>
-                      ))}
-                    </div>
+                        {cols.map((col, cIdx) => {
+                          const slotKey = `${zKey}:${col.id}:${row.id}`;
+                          const pallet = palletBySlot.get(slotKey) || null;
+                          const overrideKind = overrides[slotKey] || null;
+                          const prodDef = pallet
+                            ? catalogById.get(pallet.product_id) || catalogByName.get(String(pallet.product_name || '').toLowerCase())
+                            : null;
 
-                    {/* Rows */}
-                    <div className="space-y-2">
-                      {rows.map((row, rIdx) => (
-                        <div key={row.id} className="flex items-center gap-2">
-                          <div className="w-7 text-center text-xs font-mono font-black text-zinc-400 dark:text-slate-500 shrink-0">
-                            {row.label}
-                          </div>
-                          {cols.map((col, cIdx) => {
-                            const slotKey = `${zKey}:${col.id}:${row.id}`;
-                            const pallet = palletBySlot.get(slotKey) || null;
-                            const overrideKind = overrides[slotKey] || null;
-                            const prodDef = pallet
-                              ? catalogById.get(pallet.product_id) || catalogByName.get(String(pallet.product_name || '').toLowerCase())
-                              : null;
-
-                            // Filter & Search matching
-                            let isDimmed = false;
-                            let isHighlighted = false;
-                            const cleanQ = searchQuery.trim().toLowerCase();
-                            if (pallet) {
-                              const isPart = pallet.status === 'partial' || (Number(pallet.nominal_qty) > 0 && Number(pallet.qty) < Number(pallet.nominal_qty));
-                              if (cleanQ) {
-                                const m =
-                                  String(pallet.product_name || '').toLowerCase().includes(cleanQ) ||
-                                  String(pallet.lot_number || '').toLowerCase().includes(cleanQ);
-                                if (m) isHighlighted = true;
+                          let isDimmed = false;
+                          let isHighlighted = false;
+                          const cleanQ = searchQuery.trim().toLowerCase();
+                          if (pallet) {
+                            const isPart = pallet.status === 'partial' || (Number(pallet.nominal_qty) > 0 && Number(pallet.qty) < Number(pallet.nominal_qty));
+                            if (cleanQ) {
+                              const m =
+                                String(pallet.product_name || '').toLowerCase().includes(cleanQ) ||
+                                String(pallet.lot_number || '').toLowerCase().includes(cleanQ);
+                              if (m) isHighlighted = true;
+                              else isDimmed = true;
+                            } else if (activeFilter) {
+                              if (activeFilter.type === 'partial') {
+                                if (isPart) isHighlighted = true;
                                 else isDimmed = true;
-                              } else if (activeFilter) {
-                                if (activeFilter.type === 'partial') {
-                                  if (isPart) isHighlighted = true;
-                                  else isDimmed = true;
-                                } else if (activeFilter.type === 'lot') {
-                                  if (pallet.lot_number === activeFilter.value) isHighlighted = true;
-                                  else isDimmed = true;
-                                } else if (activeFilter.type === 'product') {
-                                  if (pallet.product_name === activeFilter.value) isHighlighted = true;
-                                  else isDimmed = true;
-                                }
+                              } else if (activeFilter.type === 'lot') {
+                                if (pallet.lot_number === activeFilter.value) isHighlighted = true;
+                                else isDimmed = true;
+                              } else if (activeFilter.type === 'product') {
+                                if (pallet.product_name === activeFilter.value) isHighlighted = true;
+                                else isDimmed = true;
                               }
                             }
+                          }
 
-                            const isFocused =
-                              focusedCoord?.zone === zKey &&
-                              focusedCoord?.rIdx === rIdx &&
-                              focusedCoord?.cIdx === cIdx;
+                          const isFocused =
+                            focusedCoord?.zone === zKey &&
+                            focusedCoord?.rIdx === rIdx &&
+                            focusedCoord?.cIdx === cIdx;
 
-                            return (
-                              <PalletCell
-                                key={slotKey}
-                                zone={zKey}
-                                colId={col.id}
-                                rowId={row.id}
-                                colLabel={col.label}
-                                rowLabel={row.label}
-                                overrideKind={overrideKind}
-                                pallet={pallet}
-                                productColor={prodDef?.color_hex || prodDef?.color || '#991B1B'}
-                                cardWidth={cardWidth}
-                                cardHeight={cardHeight}
-                                isSelected={Boolean(pallet && pallet.id === selectedPalletId)}
-                                isFocused={isFocused}
-                                isDimmed={isDimmed}
-                                isHighlighted={isHighlighted}
-                                canEdit={canEdit}
-                                editingBy={editingBySlot.get(slotKey) || null}
-                                trayLabel={tw('trayLabel')}
-                                freeLabel={tw('freeLabel')}
-                                aisleLabel={tw('aisleLabel')}
-                                deadLabel={tw('deadLabel')}
-                                hseBlockTooltip={tw('hseBlockTooltip')}
-                                onClick={handleCellClick}
-                                onDoubleClick={handleCellDblClick}
-                                onDragStart={handleDragStart}
-                                onDragOver={handleDragOver}
-                                onDrop={handleDrop}
-                                lang={lang}
-                              />
-                            );
-                          })}
-                        </div>
-                      ))}
-                    </div>
+                          return (
+                            <PalletCell
+                              key={slotKey}
+                              zone={zKey}
+                              colId={col.id}
+                              rowId={row.id}
+                              colLabel={col.label}
+                              rowLabel={row.label}
+                              overrideKind={overrideKind}
+                              pallet={pallet}
+                              productColor={prodDef?.color_hex || prodDef?.color || '#991B1B'}
+                              cardWidth={cardWidth}
+                              cardHeight={cardHeight}
+                              isSelected={Boolean(pallet && pallet.id === selectedPalletId)}
+                              isFocused={isFocused}
+                              isDimmed={isDimmed}
+                              isHighlighted={isHighlighted}
+                              canEdit={canEdit}
+                              editingBy={editingBySlot.get(slotKey) || null}
+                              trayLabel={tw('trayLabel')}
+                              freeLabel={tw('freeLabel')}
+                              aisleLabel={tw('aisleLabel')}
+                              deadLabel={tw('deadLabel')}
+                              hseBlockTooltip={tw('hseBlockTooltip')}
+                              onClick={handleCellClick}
+                              onDoubleClick={handleCellDblClick}
+                              onDragStart={handleDragStart}
+                              onDragOver={handleDragOver}
+                              onDrop={handleDrop}
+                              lang={lang}
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
-            );
-          })}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Resumen de Lotes y Productos debajo del mapa en formato listado completo */}
+      <div className="bg-white dark:bg-[#151c2c] p-5 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm space-y-4 w-full">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-slate-800">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="w-1.5 h-5 bg-halliburton-red rounded-full" />
+            <h3 className="text-sm font-black uppercase tracking-wider text-zinc-800 dark:text-white">
+              {tw('stockSummaryTitle')}
+            </h3>
+            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-zinc-50 dark:bg-slate-900 border border-zinc-200 dark:border-slate-800 text-xs font-bold">
+              <span className="text-zinc-500 uppercase">{tw('occupancyLabel')}:</span>
+              <span className="font-mono font-black text-halliburton-red">{stats.pct}%</span>
+              <span className="text-zinc-400">({stats.occupied}/{stats.totalSlots} · {stats.free} {tw('freeSlotsLabel').toLowerCase()})</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-slate-900 border border-zinc-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setSidebarTab('lot')}
+                className={`px-4 py-1.5 rounded-lg text-xs font-black uppercase ${
+                  sidebarTab === 'lot' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'
+                }`}
+              >
+                {tw('stockByLotTab')} ({stockSummary.byLot.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarTab('consolidated')}
+                className={`px-4 py-1.5 rounded-lg text-xs font-black uppercase ${
+                  sidebarTab === 'consolidated' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'
+                }`}
+              >
+                {tw('consolidatedTab')} ({stockSummary.byProd.length})
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Right Stock Summary Panel (Por Lote / Acumulado) */}
-        <div className="xl:col-span-3 bg-white dark:bg-[#151c2c] p-4 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm space-y-3">
-          {/* Occupancy Mini Bar */}
-          <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-slate-900/70 border border-zinc-200 dark:border-slate-800 space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-black uppercase">
-              <span className="text-zinc-500">{tw('occupancyLabel')}</span>
-              <span className="font-mono text-halliburton-red">{stats.pct}%</span>
-            </div>
-            <div className="h-2 rounded-full bg-zinc-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  stats.pct >= 90 ? 'bg-halliburton-red' : stats.pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'
-                }`}
-                style={{ width: `${stats.pct}%` }}
-              />
-            </div>
-            <div className="flex justify-between text-[11px] font-bold text-zinc-400">
-              <span>{stats.occupied} ocup.</span>
-              <span>{stats.free} {tw('freeSlotsLabel').toLowerCase()}</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-slate-900 border border-zinc-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setSidebarTab('lot')}
-              className={`py-1.5 rounded-lg text-[11px] font-black uppercase ${
-                sidebarTab === 'lot' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'
-              }`}
-            >
-              {tw('stockByLotTab')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarTab('consolidated')}
-              className={`py-1.5 rounded-lg text-[11px] font-black uppercase ${
-                sidebarTab === 'consolidated' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'
-              }`}
-            >
-              {tw('consolidatedTab')}
-            </button>
-          </div>
-
-          <div className="max-h-[540px] overflow-y-auto custom-scrollbar divide-y divide-zinc-100 dark:divide-slate-800">
-            {sidebarTab === 'lot' ? (
-              stockSummary.byLot.length === 0 ? (
-                <p className="text-xs font-bold text-zinc-400 text-center py-6">{tw('noResults')}</p>
-              ) : (
-                stockSummary.byLot.map((item) => (
-                  <button
-                    key={`${item.product}-${item.lot}`}
-                    type="button"
-                    onClick={() =>
-                      setActiveFilter((prev) =>
-                        prev?.type === 'lot' && prev.value === item.lot ? null : { type: 'lot', value: item.lot }
-                      )
-                    }
-                    className={`w-full text-left py-2.5 px-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-slate-800/60 transition-colors flex items-center justify-between gap-2 ${
-                      activeFilter?.type === 'lot' && activeFilter.value === item.lot ? 'bg-amber-50 dark:bg-amber-950/30' : ''
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-black text-zinc-900 dark:text-white truncate">{item.product}</div>
-                      <div className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
-                        L: {item.lot} ({item.count})
-                      </div>
-                    </div>
-                    <span className="text-xs font-mono font-black tabular-nums text-zinc-800 dark:text-slate-200 shrink-0">
-                      {formatQty(item.qty, lang)} {item.unit}
-                    </span>
-                  </button>
-                ))
-              )
-            ) : stockSummary.byProd.length === 0 ? (
+        <div className="overflow-x-auto custom-scrollbar-thick">
+          {sidebarTab === 'lot' ? (
+            stockSummary.byLot.length === 0 ? (
               <p className="text-xs font-bold text-zinc-400 text-center py-6">{tw('noResults')}</p>
             ) : (
-              stockSummary.byProd.map((item) => (
-                <button
-                  key={item.product}
-                  type="button"
-                  onClick={() =>
-                    setActiveFilter((prev) =>
-                      prev?.type === 'product' && prev.value === item.product ? null : { type: 'product', value: item.product }
-                    )
-                  }
-                  className={`w-full text-left py-2.5 px-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-slate-800/60 transition-colors flex items-center justify-between gap-2 ${
-                    activeFilter?.type === 'product' && activeFilter.value === item.product ? 'bg-amber-50 dark:bg-amber-950/30' : ''
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-zinc-900 dark:text-white truncate">{item.product}</div>
-                    <div className="text-[11px] text-zinc-400 font-bold">
-                      {item.count} pallet(s) · {item.lots.size} lote(s)
-                    </div>
-                  </div>
-                  <span className="text-xs font-mono font-black tabular-nums text-halliburton-red shrink-0">
-                    {formatQty(item.qty, lang)} {item.unit}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-zinc-50 dark:bg-slate-900/70 border-b border-zinc-200 dark:border-slate-800 text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
+                    <th className="py-2.5 px-4">{tw('productCol')}</th>
+                    <th className="py-2.5 px-3">{tw('lotNumberLabel')}</th>
+                    <th className="py-2.5 px-3">{tw('positionsCol')}</th>
+                    <th className="py-2.5 px-4 text-right">{tw('stockTotalCol')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-slate-800">
+                  {stockSummary.byLot.map((item) => {
+                    const isActiveRow = activeFilter?.type === 'lot' && activeFilter.value === item.lot;
+                    return (
+                      <tr
+                        key={`${item.product}-${item.lot}`}
+                        onClick={() => setActiveFilter((prev) => (prev?.type === 'lot' && prev.value === item.lot ? null : { type: 'lot', value: item.lot }))}
+                        className={`cursor-pointer transition-colors ${
+                          isActiveRow
+                            ? 'bg-amber-50 dark:bg-amber-950/40'
+                            : 'hover:bg-zinc-50/80 dark:hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <td className="py-2.5 px-4 font-black text-zinc-900 dark:text-white">{item.product}</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">{item.lot}</td>
+                        <td className="py-2.5 px-3 text-xs font-mono font-bold text-zinc-500 dark:text-slate-400">
+                          {item.count} pallet(s) &bull; {item.slots.join(', ')}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono font-black tabular-nums text-zinc-900 dark:text-white whitespace-nowrap">
+                          {formatQty(item.qty, lang)} {item.unit}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )
+          ) : stockSummary.byProd.length === 0 ? (
+            <p className="text-xs font-bold text-zinc-400 text-center py-6">{tw('noResults')}</p>
+          ) : (
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-zinc-50 dark:bg-slate-900/70 border-b border-zinc-200 dark:border-slate-800 text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400">
+                  <th className="py-2.5 px-4">{tw('productCol')}</th>
+                  <th className="py-2.5 px-3">Lotes</th>
+                  <th className="py-2.5 px-3">{tw('positionsCol')}</th>
+                  <th className="py-2.5 px-4 text-right">{tw('stockTotalCol')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-slate-800">
+                {stockSummary.byProd.map((item) => {
+                  const isActiveRow = activeFilter?.type === 'product' && activeFilter.value === item.product;
+                  return (
+                    <tr
+                      key={`${item.product}-${item.unit}`}
+                      onClick={() => setActiveFilter((prev) => (prev?.type === 'product' && prev.value === item.product ? null : { type: 'product', value: item.product }))}
+                      className={`cursor-pointer transition-colors ${
+                        isActiveRow
+                          ? 'bg-amber-50 dark:bg-amber-950/40'
+                          : 'hover:bg-zinc-50/80 dark:hover:bg-slate-800/50'
+                      }`}
+                    >
+                      <td className="py-2.5 px-4 font-black text-zinc-900 dark:text-white">{item.product}</td>
+                      <td className="py-2.5 px-3 text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+                        {Array.from(item.lots).join(', ')}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs font-mono font-bold text-zinc-500 dark:text-slate-400">
+                        {item.count} pallet(s)
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-black tabular-nums text-halliburton-red whitespace-nowrap">
+                        {formatQty(item.qty, lang)} {item.unit}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
+
+      {/* Modal Vista Preliminar A4 Horizontal (1 sola hoja para conteo físico) */}
+      <PrintSheetModal
+        isOpen={showPrintModal}
+        onClose={() => setShowPrintModal(false)}
+        warehouse={warehouse}
+        sector={activeSector}
+        pallets={sectorPallets}
+        catalog={catalog}
+        stats={stats}
+        lang={lang}
+      />
     </div>
   );
 };
