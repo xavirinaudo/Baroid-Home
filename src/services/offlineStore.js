@@ -94,6 +94,7 @@ export const enqueueOfflineMutation = async (mutation) => {
     rpc_name: mutation.rpc_name || 'mutate_pallet_atomic',
     args: mutation.args,
     label: mutation.label || mutation.args?.p_op_type || 'MUTATION',
+    temp_pallet_id: mutation.temp_pallet_id || null,
     created_at: new Date().toISOString(),
     retries: 0,
     status: 'pending',

@@ -39,6 +39,7 @@ const ReceptionModal = ({
   catalog = [],
   existingPallets = [],
   onCatalogAdded,
+  editingBy = null,
   lang = 'es'
 }) => {
   const tw = useWarehouseI18n(lang);
@@ -310,6 +311,22 @@ const ReceptionModal = ({
             <Icon name="x" size={18} />
           </button>
         </div>
+
+        {editingBy && (
+          <div className="mx-6 mt-4 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs font-bold text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
+            <span
+              className="w-6 h-6 rounded-full text-[10px] font-black text-white flex items-center justify-center shrink-0"
+              style={{ backgroundColor: editingBy.color || '#0284C7' }}
+            >
+              {editingBy.initials}
+            </span>
+            <span>
+              {lang === 'en'
+                ? `${editingBy.name} is currently loading this slot.`
+                : `${editingBy.name} está cargando esta misma celda ahora.`}
+            </span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto custom-scrollbar space-y-4">
           {errorMsg && (

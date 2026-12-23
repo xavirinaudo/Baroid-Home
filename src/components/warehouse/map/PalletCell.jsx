@@ -40,6 +40,7 @@ const PalletCell = memo(({
   onCopyPallet,
   onQuickDeletePallet,
   onDragStart,
+  onDragEnd,
   onDragOver,
   onDrop,
   lang = 'es'
@@ -114,10 +115,12 @@ const PalletCell = memo(({
         onDragLeave={handleLocalDragLeave}
         onDrop={handleLocalDrop}
         style={sizeStyle}
-        className={`rounded-xl border-2 border-dashed flex flex-col items-center justify-center transition-all select-none p-1 text-center ${
+        className={`relative rounded-xl border-2 border-dashed flex flex-col items-center justify-center transition-all select-none p-1 text-center overflow-hidden ${
           canEdit ? 'cursor-pointer' : 'cursor-default'
         } ${
           isFocused ? 'ring-2 ring-halliburton-red ring-offset-1' : ''
+        } ${
+          editingBy ? 'ring-2 ring-sky-400 ring-offset-1 border-sky-400 bg-sky-50/60 dark:bg-sky-950/30' : ''
         } ${
           isDragTarget
             ? 'bg-emerald-100/90 dark:bg-emerald-950/60 border-emerald-500 ring-4 ring-emerald-400 scale-105 shadow-xl text-emerald-700 dark:text-emerald-300'
@@ -128,13 +131,24 @@ const PalletCell = memo(({
                 : 'bg-slate-50/80 dark:bg-slate-800/20 border-slate-200 dark:border-slate-800 hover:border-halliburton-red hover:bg-red-50/10 text-slate-400 dark:text-slate-500'
         }`}
         title={
-          hasCopiedPallet && canEdit
-            ? `${lang === 'es' ? 'Pegar en' : 'Paste at'} ${colLabel}${rowLabel}`
-            : isTray
-              ? `${trayLabel} ${colLabel}${rowLabel} (${freeLabel})`
-              : `+ ${colLabel}${rowLabel}`
+          editingBy
+            ? `${editingBy.name} ${lang === 'en' ? 'is editing this slot' : 'está editando esta celda'} (${colLabel}${rowLabel})`
+            : hasCopiedPallet && canEdit
+              ? `${lang === 'es' ? 'Pegar en' : 'Paste at'} ${colLabel}${rowLabel}`
+              : isTray
+                ? `${trayLabel} ${colLabel}${rowLabel} (${freeLabel})`
+                : `+ ${colLabel}${rowLabel}`
         }
       >
+        {editingBy && (
+          <div
+            className="absolute inset-x-0 bottom-0 px-1 py-0.5 text-[8px] font-black uppercase text-white flex items-center justify-center gap-1 z-20 shadow animate-pulse"
+            style={{ backgroundColor: editingBy.color || '#0284C7' }}
+          >
+            <Icon name="edit-3" size={9} />
+            <span className="truncate">{editingBy.initials}</span>
+          </div>
+        )}
         {isDragTarget ? (
           <div className="flex flex-col items-center justify-center pointer-events-none">
             <Icon name="arrow-down" size={16} className="text-emerald-600 dark:text-emerald-400" />
@@ -182,6 +196,7 @@ const PalletCell = memo(({
       tabIndex={isFocused ? 0 : -1}
       draggable={canEdit}
       onDragStart={(e) => canEdit && onDragStart(e, pallet)}
+      onDragEnd={() => onDragEnd && onDragEnd()}
       onDragOver={handleLocalDragOver}
       onDragLeave={handleLocalDragLeave}
       onDrop={handleLocalDrop}
@@ -203,9 +218,11 @@ const PalletCell = memo(({
       } ${isDimmed ? 'opacity-20 grayscale contrast-75 scale-95' : ''} ${
         isHighlighted
           ? 'ring-4 ring-white shadow-[0_0_0_6px_rgba(245,158,11,0.9),0_10px_24px_rgba(0,0,0,0.45)] scale-105 z-30'
-          : ''
+          : editingBy
+            ? 'ring-2 ring-sky-400 ring-offset-1 z-20'
+            : ''
       }`}
-      title={`${prodName} | ${lang === 'en' ? 'Lot' : 'Lote'}: ${lotNum} | ${formatQty(qty, lang)} ${pallet.unit}${isPartial ? ` (${pct}%)` : ''} | Pos: ${colLabel}${rowLabel}`}
+      title={`${prodName} | ${lang === 'en' ? 'Lot' : 'Lote'}: ${lotNum} | ${formatQty(qty, lang)} ${pallet.unit}${isPartial ? ` (${pct}%)` : ''} | Pos: ${colLabel}${rowLabel}${editingBy ? ` | ✏️ ${editingBy.name}` : ''}`}
     >
       {/* Overlay Swap cuando se arrastra otro pallet encima */}
       {isDragTarget && (
@@ -249,6 +266,14 @@ const PalletCell = memo(({
         </button>
       )}
 
+      {/* Indicador de pallet pendiente de sincronizar (creado sin señal) */}
+      {pallet._offlinePending && !isHighlighted && (
+        <span
+          className="absolute bottom-1 left-1 w-2.5 h-2.5 rounded-full bg-amber-400 border border-slate-900 shadow animate-pulse z-20"
+          title={lang === 'en' ? 'Pending offline sync' : 'Pendiente de sincronizar (offline)'}
+        />
+      )}
+
       {/* Indicador de forma + alto contraste cuando el pallet coincide con filtro activo (accesible/sol directo) */}
       {isHighlighted && (
         <span className="absolute bottom-1 left-1 w-4 h-4 rounded-full bg-white text-slate-950 border border-amber-500 flex items-center justify-center z-20 shadow pointer-events-none">
@@ -269,8 +294,9 @@ const PalletCell = memo(({
       {/* Presencia en Vivo: Otro usuario editando este slot */}
       {editingBy && (
         <div
-          className="absolute inset-x-0 bottom-0 px-1 py-0.5 text-[8px] font-black uppercase text-white flex items-center justify-center gap-1 z-20 shadow"
+          className="absolute inset-x-0 bottom-0 px-1 py-0.5 text-[8.5px] font-black uppercase text-white flex items-center justify-center gap-1 z-20 shadow-md animate-pulse"
           style={{ backgroundColor: editingBy.color || '#0284C7' }}
+          title={`${editingBy.name} ${lang === 'en' ? 'is editing this cell' : 'está editando esta celda'}`}
         >
           <Icon name="edit-3" size={9} />
           <span className="truncate">{editingBy.initials}</span>

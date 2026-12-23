@@ -6,6 +6,13 @@ import FloatingNotes from './components/FloatingNotes';
 import UpdateModal from './components/UpdateModal';
 import { INITIAL_DATA_REFINED } from './data/initialData';
 import { translations, translateText } from './data/translations';
+import { supabase } from './services/supabaseClient';
+import {
+    fetchUserPreferences,
+    upsertUserPreferences,
+    subscribeUserPreferences,
+    isProfileSyncDirty
+} from './services/profileSync';
 
 /* global __APP_VERSION__ */
 const CURRENT_CODE_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
@@ -126,9 +133,27 @@ const App = () => {
     const [cardSize, setCardSize] = useState(() => localStorage.getItem('baroid_card_size') || 'large');
     const [darkMode, setDarkMode] = useState(() => localStorage.getItem('baroid_dark_mode') === 'true');
     const [notes, setNotes] = useState(() => localStorage.getItem('baroid_notes') || '');
+    const [padRecipes, setPadRecipes] = useState(() => {
+        try {
+            const raw = localStorage.getItem('baroid_pad_recipes_v1');
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    });
+    const [cloudUser, setCloudUser] = useState(null);
+    const [profileSyncState, setProfileSyncState] = useState('local'); // 'local' | 'syncing' | 'synced' | 'offline'
+    const [isAppOffline, setIsAppOffline] = useState(() =>
+        typeof navigator !== 'undefined' ? navigator.onLine === false : false
+    );
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
     const searchInputRef = useRef(null);
     const fileInputRef = useRef(null);
+    const profileHydratedRef = useRef(false);
+    const suppressCloudPushRef = useRef(false);
+    const clientDeviceIdRef = useRef(`dev_${Math.random().toString(36).slice(2, 10)}`);
+    const latestSyncPayloadRef = useRef(null);
 
     const resetToDefaults = () => {
         const confirmMsg = lang === 'es'
@@ -390,6 +415,164 @@ const App = () => {
     useEffect(() => {
         try { localStorage.setItem('baroid_fav_calculators_v1', JSON.stringify(favCalculators)); } catch (e) {}
     }, [favCalculators]);
+
+    useEffect(() => {
+        try { localStorage.setItem('baroid_pad_recipes_v1', JSON.stringify(padRecipes)); } catch (e) {}
+    }, [padRecipes]);
+
+    // Mantener referencia actualizada del payload de perfil para flush inmediato al reconectar
+    latestSyncPayloadRef.current = {
+        notes,
+        fav_calculators: favCalculators,
+        pad_recipes: padRecipes,
+        shortcuts_data: { v: 1, sectors },
+        ui_prefs: {
+            darkMode,
+            lang,
+            cardSize,
+            sidebarCollapsed,
+            _src: clientDeviceIdRef.current
+        }
+    };
+
+    // 1. Detectar sesión Supabase a nivel global para sincronización de perfil multidispositivo
+    useEffect(() => {
+        if (!supabase) return;
+        let mounted = true;
+        supabase.auth.getSession().then(({ data }) => {
+            if (!mounted) return;
+            setCloudUser(data?.session?.user || null);
+        }).catch(() => {});
+
+        const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+            setCloudUser(session?.user || null);
+        });
+        return () => {
+            mounted = false;
+            sub?.subscription?.unsubscribe();
+        };
+    }, []);
+
+    // 2. Hidratación inicial + Suscripción Realtime + Re-sincronización al volver online
+    useEffect(() => {
+        if (!cloudUser?.id) {
+            profileHydratedRef.current = false;
+            setProfileSyncState('local');
+            return;
+        }
+
+        let active = true;
+        const userId = cloudUser.id;
+
+        const applyRemoteRow = (row) => {
+            if (!row || !active) return;
+            // Evitar eco de cambios hechos por este mismo dispositivo
+            if (row.ui_prefs?._src && row.ui_prefs._src === clientDeviceIdRef.current) return;
+
+            suppressCloudPushRef.current = true;
+            if (typeof row.notes === 'string') setNotes(row.notes);
+            if (Array.isArray(row.fav_calculators)) setFavCalculators(row.fav_calculators);
+            if (Array.isArray(row.pad_recipes)) setPadRecipes(row.pad_recipes);
+            if (row.shortcuts_data && Array.isArray(row.shortcuts_data.sectors)) {
+                setSectors(mergeData(row.shortcuts_data.sectors, INITIAL_DATA_REFINED));
+            }
+            setTimeout(() => {
+                suppressCloudPushRef.current = false;
+            }, 350);
+        };
+
+        const bootstrapProfileSync = async () => {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                profileHydratedRef.current = true;
+                setProfileSyncState('offline');
+                return;
+            }
+            setProfileSyncState('syncing');
+            try {
+                const remote = await fetchUserPreferences(userId);
+                if (!active) return;
+
+                if (!remote || isProfileSyncDirty()) {
+                    // Primera sincronización del usuario o había ediciones locales offline -> subir local a la nube
+                    const res = await upsertUserPreferences(userId, latestSyncPayloadRef.current);
+                    if (active) setProfileSyncState(res.status === 'SYNCED' ? 'synced' : 'offline');
+                } else {
+                    applyRemoteRow(remote);
+                    setProfileSyncState('synced');
+                }
+            } catch (e) {
+                if (active) setProfileSyncState('offline');
+            } finally {
+                profileHydratedRef.current = true;
+            }
+        };
+
+        bootstrapProfileSync();
+        const unsubRealtime = subscribeUserPreferences(userId, (remoteRow) => {
+            applyRemoteRow(remoteRow);
+            if (active) setProfileSyncState('synced');
+        });
+
+        const handleOnlineFlush = async () => {
+            if (!active) return;
+            if (isProfileSyncDirty()) {
+                setProfileSyncState('syncing');
+                const res = await upsertUserPreferences(userId, latestSyncPayloadRef.current);
+                if (active) setProfileSyncState(res.status === 'SYNCED' ? 'synced' : 'offline');
+            } else {
+                const remote = await fetchUserPreferences(userId).catch(() => null);
+                if (remote && active) {
+                    applyRemoteRow(remote);
+                    setProfileSyncState('synced');
+                }
+            }
+        };
+        const handleOfflineFlag = () => {
+            if (active) setProfileSyncState('offline');
+        };
+
+        window.addEventListener('online', handleOnlineFlush);
+        window.addEventListener('offline', handleOfflineFlag);
+
+        return () => {
+            active = false;
+            unsubRealtime();
+            window.removeEventListener('online', handleOnlineFlush);
+            window.removeEventListener('offline', handleOfflineFlag);
+        };
+    }, [cloudUser?.id]);
+
+    // Monitor global de conectividad (visible como píldora discreta solo cuando no hay señal)
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const onUp = () => setIsAppOffline(false);
+        const onDown = () => setIsAppOffline(true);
+        window.addEventListener('online', onUp);
+        window.addEventListener('offline', onDown);
+        return () => {
+            window.removeEventListener('online', onUp);
+            window.removeEventListener('offline', onDown);
+        };
+    }, []);
+
+    // 3. Guardado automático debounced (900ms) en Supabase cada vez que cambian notas, favoritos, recetas PAD o accesos
+    useEffect(() => {
+        if (!cloudUser?.id || !profileHydratedRef.current || suppressCloudPushRef.current) return;
+
+        const timer = setTimeout(async () => {
+            if (suppressCloudPushRef.current) return;
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                setProfileSyncState('offline');
+                await upsertUserPreferences(cloudUser.id, latestSyncPayloadRef.current);
+                return;
+            }
+            setProfileSyncState('syncing');
+            const res = await upsertUserPreferences(cloudUser.id, latestSyncPayloadRef.current);
+            setProfileSyncState(res.status === 'SYNCED' ? 'synced' : res.status === 'QUEUED_OFFLINE' ? 'offline' : 'local');
+        }, 900);
+
+        return () => clearTimeout(timer);
+    }, [cloudUser?.id, notes, favCalculators, padRecipes, sectors, darkMode, lang, cardSize, sidebarCollapsed]);
 
     const toggleFavCalculator = (tabId) => {
         if (!tabId) return;
@@ -692,6 +875,16 @@ const App = () => {
 
     return (
         <div className="bg-[var(--h-bg)] min-h-screen transition-colors duration-300 flex justify-center">
+            {isAppOffline && (
+                <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[120] px-3.5 py-1.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-black uppercase tracking-wider shadow-xl flex items-center gap-2 border border-amber-300">
+                    <span className="w-2 h-2 rounded-full bg-slate-950 animate-pulse" />
+                    <span>
+                        {lang === 'en'
+                            ? 'Offline Field Mode — Changes saved locally'
+                            : 'Modo Campo Sin Conexión — Cambios guardados localmente'}
+                    </span>
+                </div>
+            )}
             <div className="flex flex-col lg:flex-row w-full max-w-[1600px] relative shadow-2xl">
                 {isMobileSidebarOpen && (
                     <div
@@ -741,6 +934,9 @@ const App = () => {
                     setRequestedCalcTab={setRequestedCalcTab}
                     favCalculators={favCalculators}
                     toggleFavCalculator={toggleFavCalculator}
+                    padRecipes={padRecipes}
+                    setPadRecipes={setPadRecipes}
+                    profileSyncState={profileSyncState}
                     sectors={sectors}
                     isEditing={isEditing}
                     setShowModal={setShowModal}
@@ -775,6 +971,7 @@ const App = () => {
                     setNotes={setNotes}
                     showNotes={showNotes}
                     setShowNotes={setShowNotes}
+                    profileSyncState={profileSyncState}
                     lang={lang}
                 />
                 <UpdateModal

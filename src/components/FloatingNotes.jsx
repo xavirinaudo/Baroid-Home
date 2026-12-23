@@ -2,8 +2,17 @@ import React from 'react';
 import Icon from './Icon';
 import { translations } from '../data/translations';
 
-const FloatingNotes = ({ notes, setNotes, showNotes, setShowNotes, lang }) => {
+const FloatingNotes = ({ notes, setNotes, showNotes, setShowNotes, profileSyncState = 'local', lang }) => {
   const t = translations[lang || 'es'] || translations.es;
+
+  const syncLabel =
+    profileSyncState === 'synced'
+      ? (lang === 'en' ? 'Cloud Synced' : 'Sincronizado en nube')
+      : profileSyncState === 'syncing'
+        ? (lang === 'en' ? 'Syncing...' : 'Sincronizando...')
+        : profileSyncState === 'offline'
+          ? (lang === 'en' ? 'Saved Offline (Queued)' : 'Guardado Offline (Pendiente)')
+          : t.autosaved;
 
   return (
     <div className="fixed bottom-20 right-3 lg:bottom-8 lg:right-8 z-[60] flex flex-col items-end gap-3">
@@ -25,9 +34,19 @@ const FloatingNotes = ({ notes, setNotes, showNotes, setShowNotes, lang }) => {
           placeholder={t.notesPlaceholder}
           className="flex-1 w-full bg-transparent border-none resize-none focus:outline-none text-sm leading-relaxed custom-scrollbar notepad-area dark:text-zinc-200"
         />
-        <div className="mt-3 pt-3 border-t border-zinc-200/50 dark:border-zinc-700/50 flex justify-between items-center text-[10px] text-zinc-400 font-bold uppercase tracking-widest">
-          <span>{t.autosaved}</span>
-          <Icon name="save" size={12} />
+        <div className="mt-3 pt-3 border-t border-zinc-200/50 dark:border-zinc-700/50 flex justify-between items-center text-[10px] font-bold uppercase tracking-widest">
+          <span className={`flex items-center gap-1.5 ${
+            profileSyncState === 'synced'
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : profileSyncState === 'offline'
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-zinc-400'
+          }`}>
+            {profileSyncState === 'synced' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+            {profileSyncState === 'offline' && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />}
+            <span>{syncLabel}</span>
+          </span>
+          <Icon name={profileSyncState === 'offline' ? 'wifi-off' : 'save'} size={12} className="text-zinc-400" />
         </div>
       </div>
 

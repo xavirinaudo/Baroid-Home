@@ -107,6 +107,9 @@ const MainContent = ({
     setRequestedCalcTab,
     favCalculators = [],
     toggleFavCalculator,
+    padRecipes = [],
+    setPadRecipes,
+    profileSyncState = 'local',
     sectors,
     isEditing,
     setShowModal,
@@ -477,7 +480,15 @@ const MainContent = ({
                             />
                         )}
                         {activeSector === 'formulation' && (
-                            <FluidFormulation isEditing={isEditing} lang={lang} unitMode={unitMode} setUnitMode={setUnitMode} />
+                            <FluidFormulation
+                                isEditing={isEditing}
+                                lang={lang}
+                                unitMode={unitMode}
+                                setUnitMode={setUnitMode}
+                                padRecipes={padRecipes}
+                                setPadRecipes={setPadRecipes}
+                                profileSyncState={profileSyncState}
+                            />
                         )}
                         {activeSector === 'inventory' && (
                             <InventoryConciliation isEditing={isEditing} lang={lang} />

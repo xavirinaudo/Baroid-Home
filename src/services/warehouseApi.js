@@ -6,6 +6,8 @@ import {
   listOutboxMutations,
   updateOutboxMutation,
   removeOutboxMutation,
+  setSyncMeta,
+  getSyncMeta,
   syncWarehouseToLegacyBridge
 } from './offlineStore';
 import { OFFICIAL_BAROID_CATALOG, normalizeProductName } from '../data/baroidProductCatalog';
@@ -93,13 +95,26 @@ export const updateMyPassword = async (newPassword) => {
 
 export const fetchMyProfile = async (userId) => {
   if (!supabase || !userId) return null;
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('id, first_name, last_name, employee_id, company, global_role, initials, avatar_color')
-    .eq('id', userId)
-    .maybeSingle();
-  if (error) throw error;
-  return data;
+  const cacheKey = `cached_profile_${userId}`;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return (await getSyncMeta(cacheKey)) || null;
+  }
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, first_name, last_name, employee_id, company, global_role, initials, avatar_color')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error) throw error;
+    if (data) await setSyncMeta(cacheKey, data);
+    return data;
+  } catch (err) {
+    if (isNetworkError(err)) {
+      const cached = await getSyncMeta(cacheKey);
+      if (cached) return cached;
+    }
+    throw err;
+  }
 };
 
 // ============================================================================
@@ -107,9 +122,24 @@ export const fetchMyProfile = async (userId) => {
 // ============================================================================
 export const fetchCommandCenterSummary = async () => {
   if (!supabase) return { warehouses: [], product_matrix: [], total_in_transit: 0 };
-  const { data, error } = await supabase.rpc('get_command_center_summary');
-  if (error) throw error;
-  return data || { warehouses: [], product_matrix: [], total_in_transit: 0 };
+  const cacheKey = 'cached_command_center_summary';
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const cached = await getSyncMeta(cacheKey);
+    return cached ? { ...cached, fromCache: true } : { warehouses: [], product_matrix: [], total_in_transit: 0, fromCache: true };
+  }
+  try {
+    const { data, error } = await supabase.rpc('get_command_center_summary');
+    if (error) throw error;
+    const summary = data || { warehouses: [], product_matrix: [], total_in_transit: 0 };
+    await setSyncMeta(cacheKey, summary);
+    return summary;
+  } catch (err) {
+    if (isNetworkError(err)) {
+      const cached = await getSyncMeta(cacheKey);
+      if (cached) return { ...cached, fromCache: true };
+    }
+    throw err;
+  }
 };
 
 export const createWarehouseCloud = async ({
@@ -261,7 +291,8 @@ export const executePalletMutation = async ({
   opType,
   expectedRowVersion = null,
   payload = {},
-  label = ''
+  label = '',
+  tempPalletId = null
 }) => {
   const clientRequestId = generateRequestId();
   const enrichedPayload = {
@@ -276,15 +307,21 @@ export const executePalletMutation = async ({
     p_payload: enrichedPayload
   };
 
-  if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+  // Si opera sobre un pallet creado offline (ID temporal) o sin señal -> encolar en FIFO garantizado
+  const touchesTempPallet =
+    (typeof payload?.pallet_id === 'string' && payload.pallet_id.startsWith('tmp_')) ||
+    (typeof payload?.target_pallet_id === 'string' && payload.target_pallet_id.startsWith('tmp_'));
+
+  if (!supabase || touchesTempPallet || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
     await enqueueOfflineMutation({
       client_request_id: clientRequestId,
       warehouse_id: warehouseId,
       rpc_name: 'mutate_pallet_atomic',
       args: rpcArgs,
-      label: label || opType
+      label: label || opType,
+      temp_pallet_id: tempPalletId || null
     });
-    return { status: 'QUEUED_OFFLINE', client_request_id: clientRequestId };
+    return { status: 'QUEUED_OFFLINE', client_request_id: clientRequestId, temp_pallet_id: tempPalletId || null };
   }
 
   try {
@@ -298,9 +335,10 @@ export const executePalletMutation = async ({
         warehouse_id: warehouseId,
         rpc_name: 'mutate_pallet_atomic',
         args: rpcArgs,
-        label: label || opType
+        label: label || opType,
+        temp_pallet_id: tempPalletId || null
       });
-      return { status: 'QUEUED_OFFLINE', client_request_id: clientRequestId };
+      return { status: 'QUEUED_OFFLINE', client_request_id: clientRequestId, temp_pallet_id: tempPalletId || null };
     }
     throw err;
   }
@@ -422,7 +460,7 @@ export const createCustomProductCloud = async ({ warehouseId, name, productType,
 };
 
 // ============================================================================
-// OFFLINE OUTBOX FIFO DRAIN (Zero duplicates via client_request_id)
+// OFFLINE OUTBOX FIFO DRAIN (Zero duplicates via client_request_id + tmp_id remap)
 // ============================================================================
 export const drainOfflineOutbox = async () => {
   if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
@@ -432,14 +470,49 @@ export const drainOfflineOutbox = async () => {
   const queue = await listOutboxMutations();
   let synced = 0;
   let conflicts = 0;
+  const tempIdMap = new Map(); // tmp_<uuid> -> real Supabase UUID
 
   for (const item of queue) {
     if (item.status === 'conflict') {
       conflicts += 1;
       continue;
     }
+
+    // Clonar args y remapear cualquier ID temporal de pallet creado en modo offline
+    let callArgs = item.args;
+    if (callArgs?.p_payload && typeof callArgs.p_payload === 'object') {
+      const clonedPayload = { ...callArgs.p_payload };
+      if (typeof clonedPayload.pallet_id === 'string' && clonedPayload.pallet_id.startsWith('tmp_')) {
+        const mapped = tempIdMap.get(clonedPayload.pallet_id);
+        if (!mapped) {
+          await updateOutboxMutation({
+            ...item,
+            status: 'conflict',
+            conflict_detail: { reason: 'Parent offline reception not synced yet.' }
+          });
+          conflicts += 1;
+          continue;
+        }
+        clonedPayload.pallet_id = mapped;
+      }
+      if (typeof clonedPayload.target_pallet_id === 'string' && clonedPayload.target_pallet_id.startsWith('tmp_')) {
+        const mappedTarget = tempIdMap.get(clonedPayload.target_pallet_id);
+        if (!mappedTarget) {
+          await updateOutboxMutation({
+            ...item,
+            status: 'conflict',
+            conflict_detail: { reason: 'Target offline pallet not synced yet.' }
+          });
+          conflicts += 1;
+          continue;
+        }
+        clonedPayload.target_pallet_id = mappedTarget;
+      }
+      callArgs = { ...callArgs, p_payload: clonedPayload };
+    }
+
     try {
-      const { data, error } = await supabase.rpc(item.rpc_name, item.args);
+      const { data, error } = await supabase.rpc(item.rpc_name, callArgs);
       if (error) {
         if (isNetworkError(error)) break;
         await updateOutboxMutation({
@@ -460,6 +533,9 @@ export const drainOfflineOutbox = async () => {
         });
         conflicts += 1;
       } else {
+        if (item.temp_pallet_id && data?.pallet_id) {
+          tempIdMap.set(item.temp_pallet_id, data.pallet_id);
+        }
         await removeOutboxMutation(item.client_request_id);
         synced += 1;
       }
@@ -476,6 +552,18 @@ export const drainOfflineOutbox = async () => {
 
   const remaining = (await listOutboxMutations()).length;
   return { synced, conflicts, remaining };
+};
+
+export const discardOutboxMutation = async (clientRequestId) => {
+  await removeOutboxMutation(clientRequestId);
+};
+
+export const retryOutboxConflict = async (clientRequestId) => {
+  const queue = await listOutboxMutations();
+  const found = queue.find((m) => m.client_request_id === clientRequestId);
+  if (!found) return;
+  await updateOutboxMutation({ ...found, status: 'pending', conflict_detail: null });
+  return drainOfflineOutbox();
 };
 
 // ============================================================================
@@ -766,13 +854,46 @@ export const importLocalPalletsToCloud = async ({ warehouseId, sector, catalog, 
 };
 
 export const saveWarehouseBariteSilosCloud = async (warehouseId, silos) => {
-  if (!supabase) throw new Error('Cloud not configured');
-  const { data, error } = await supabase.rpc('save_warehouse_barite_silos', {
+  const cleanSilos = Array.isArray(silos) ? silos : [];
+  const rpcArgs = {
     p_warehouse_id: warehouseId,
-    p_silos: Array.isArray(silos) ? silos : []
-  });
-  if (error) throw error;
-  return data;
+    p_silos: cleanSilos
+  };
+
+  const enqueueSilos = async () => {
+    // Reemplazar si ya había una actualización de silos pendiente para este mismo almacén
+    const existing = await listOutboxMutations();
+    for (const m of existing) {
+      if (m.rpc_name === 'save_warehouse_barite_silos' && m.warehouse_id === warehouseId) {
+        await removeOutboxMutation(m.client_request_id);
+      }
+    }
+    const clientRequestId = generateRequestId();
+    await enqueueOfflineMutation({
+      client_request_id: clientRequestId,
+      warehouse_id: warehouseId,
+      rpc_name: 'save_warehouse_barite_silos',
+      args: rpcArgs,
+      label: `Silos de Barita (${cleanSilos.length})`
+    });
+    return { status: 'QUEUED_OFFLINE', client_request_id: clientRequestId };
+  };
+
+  if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return enqueueSilos();
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('save_warehouse_barite_silos', rpcArgs);
+    if (error) {
+      if (isNetworkError(error)) return enqueueSilos();
+      throw error;
+    }
+    return data;
+  } catch (err) {
+    if (isNetworkError(err)) return enqueueSilos();
+    throw err;
+  }
 };
 
 export { OFFICIAL_BAROID_CATALOG };

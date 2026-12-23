@@ -29,6 +29,7 @@ const PalletActionModal = ({
   onConfirm,
   pallet,
   canEdit = true,
+  editingBy = null,
   lang = 'es'
 }) => {
   const tw = useWarehouseI18n(lang);
@@ -209,6 +210,22 @@ const PalletActionModal = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {editingBy && (
+            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs font-bold text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
+              <span
+                className="w-6 h-6 rounded-full text-[10px] font-black text-white flex items-center justify-center shrink-0"
+                style={{ backgroundColor: editingBy.color || '#0284C7' }}
+              >
+                {editingBy.initials}
+              </span>
+              <span>
+                {lang === 'en'
+                  ? `${editingBy.name} is currently editing this slot. Coordinate to avoid overwriting changes.`
+                  : `${editingBy.name} está editando esta celda en este momento. Coordiná para no pisar cambios.`}
+              </span>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-xs font-bold text-red-700 dark:text-red-300">
               {errorMsg}

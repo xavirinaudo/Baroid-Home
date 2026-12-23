@@ -8,6 +8,9 @@ import {
   executePalletMutation,
   saveSectorLayoutCloud,
   drainOfflineOutbox,
+  discardOutboxMutation,
+  retryOutboxConflict,
+  generateRequestId,
   importLocalPalletsToCloud,
   importJsonWarehouseToCloud,
   saveWarehouseBariteSilosCloud,
@@ -17,6 +20,7 @@ import { WarehouseRealtimeManager } from '../services/realtimeBus';
 import {
   listOutboxMutations,
   readLegacyLocalPallets,
+  saveWarehouseCache,
   syncWarehouseToLegacyBridge
 } from '../services/offlineStore';
 import { OFFICIAL_BAROID_CATALOG, buildDefaultZoneConfig } from '../data/baroidProductCatalog';
@@ -121,12 +125,19 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
   const [lotTraceInit, setLotTraceInit] = useState('');
 
   // Realtime, Presence & Offline Outbox
-  const [syncStatus, setSyncStatus] = useState('idle'); // 'live' | 'connecting' | 'offline' | 'idle'
+  const [syncStatus, setSyncStatus] = useState(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'idle'
+  ); // 'live' | 'connecting' | 'offline' | 'idle'
   const [presenceUsers, setPresenceUsers] = useState([]);
+  const [showPresencePopover, setShowPresencePopover] = useState(false);
+  const [showOutboxPopover, setShowOutboxPopover] = useState(false);
+  const [syncingOutbox, setSyncingOutbox] = useState(false);
   const [outboxItems, setOutboxItems] = useState([]);
   const [toastMsg, setToastMsg] = useState(null);
   const [undoDelete, setUndoDelete] = useState(null); // { pallet, id } — ventana 8s para Deshacer en 1 clic
   const undoTimerRef = useRef(null);
+  const presencePopoverRef = useRef(null);
+  const outboxPopoverRef = useRef(null);
 
   // Modals
   const [showJoinModal, setShowJoinModal] = useState(false);
@@ -352,19 +363,82 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     return readLegacyLocalPallets().length;
   }, [isLocalMode, activeBundle?.pallets?.length]);
 
-  // Presence soft-lock helper when opening/closing pallet modals
+  useEffect(() => {
+    if (!showPresencePopover && !showOutboxPopover) return;
+    const onDocDown = (e) => {
+      if (showPresencePopover && presencePopoverRef.current && !presencePopoverRef.current.contains(e.target)) {
+        setShowPresencePopover(false);
+      }
+      if (showOutboxPopover && outboxPopoverRef.current && !outboxPopoverRef.current.contains(e.target)) {
+        setShowOutboxPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [showPresencePopover, showOutboxPopover]);
+
+  // Detección global online/offline independiente del canal WebSocket (garantiza flush aunque se edite en otra vista)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isLocalMode) return;
+    const onOffline = () => setSyncStatus('offline');
+    const onOnline = async () => {
+      setSyncStatus('connecting');
+      const items = await listOutboxMutations();
+      if (items.length > 0 && user) {
+        setSyncingOutbox(true);
+        try {
+          const res = await drainOfflineOutbox();
+          await refreshOutbox();
+          if (res.synced > 0) {
+            showToast(
+              lang === 'es'
+                ? `✓ Conexión recuperada: ${res.synced} cambio(s) sincronizados.`
+                : `✓ Back online: ${res.synced} change(s) synced.`
+            );
+          }
+          if (activeWarehouseId) await reloadActiveWarehouse(activeWarehouseId);
+          loadSummary();
+        } finally {
+          setSyncingOutbox(false);
+        }
+      }
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [isLocalMode, user, activeWarehouseId, refreshOutbox, showToast, lang, reloadActiveWarehouse, loadSummary]);
+
+  // Presence soft-lock helper when opening/closing pallet or reception modals
+  const setEditingSlotPresence = useCallback((slotKey, slotLabel = null) => {
+    rtRef.current?.setEditingSlot(slotKey, slotLabel);
+  }, []);
+
+  const openReceptionModal = (slot) => {
+    setReceptionSlot(slot);
+    if (slot && rtRef.current) {
+      rtRef.current.setEditingSlot(`${slot.zone}:${slot.colId}:${slot.rowId}`, `${slot.colLabel}${slot.rowLabel}`);
+    }
+  };
+  const closeReceptionModal = () => {
+    setReceptionSlot(null);
+    rtRef.current?.setEditingSlot(null, null);
+  };
+
   const openPalletModal = (pallet) => {
     setActionPallet(pallet);
     if (pallet && rtRef.current) {
-      rtRef.current.setEditingSlot(`${pallet.zone}:${pallet.col_id}:${pallet.row_id}`);
+      rtRef.current.setEditingSlot(`${pallet.zone}:${pallet.col_id}:${pallet.row_id}`, `${pallet.col_label}${pallet.row_label}`);
     }
   };
   const closePalletModal = () => {
     setActionPallet(null);
-    rtRef.current?.setEditingSlot(null);
+    rtRef.current?.setEditingSlot(null, null);
   };
 
-  // Handlers for Reception, Consumption/Recount, Move/Swap & Layout Save (Cloud + Local Mode)
+  // Handlers for Reception, Consumption/Recount, Move/Swap & Layout Save (Cloud + Optimistic Offline + Local Mode)
   const handleConfirmReception = async (payload) => {
     if (isLocalMode && activeBundle) {
       const newPal = {
@@ -381,15 +455,48 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       return;
     }
 
+    const tempPalletId = `tmp_${generateRequestId()}`;
     const res = await executePalletMutation({
       warehouseId: activeWarehouseId,
       opType: 'RECEPTION',
       payload,
-      label: `Recepción ${payload.product_name}`
+      label: `${lang === 'en' ? 'Receive' : 'Recepción'} ${payload.product_name} (${payload.col_label}${payload.row_label})`,
+      tempPalletId
     });
     if (res?.status === 'QUEUED_OFFLINE') {
+      if (activeBundle) {
+        const optimisticPal = {
+          id: tempPalletId,
+          warehouse_id: activeWarehouseId,
+          sector_id: payload.sector_id,
+          zone: payload.zone,
+          col_id: payload.col_id,
+          row_id: payload.row_id,
+          col_label: payload.col_label,
+          row_label: payload.row_label,
+          product_id: payload.product_id,
+          product_name: payload.product_name,
+          lot_number: payload.lot_number,
+          qty: Number(payload.qty || 0),
+          nominal_qty: Number(payload.nominal_qty || payload.qty || 0),
+          unit: payload.unit || 'KG',
+          unit_weight: Number(payload.unit_weight || 25),
+          package_details: payload.package_details || '',
+          status: 'full',
+          row_version: 1,
+          _offlinePending: true
+        };
+        const nextBundle = { ...activeBundle, pallets: [...activeBundle.pallets, optimisticPal] };
+        setActiveBundle(nextBundle);
+        await saveWarehouseCache(activeWarehouseId, nextBundle);
+        syncWarehouseToLegacyBridge(nextBundle);
+      }
       await refreshOutbox();
-      showToast(lang === 'es' ? '⚠ Guardado en cola offline. Se sincronizará al volver la señal.' : '⚠ Saved to offline queue.');
+      showToast(
+        lang === 'es'
+          ? `📴 Guardado offline: ${payload.product_name} (${payload.col_label}${payload.row_label}). Se subirá al volver la señal.`
+          : `📴 Saved offline: ${payload.product_name} (${payload.col_label}${payload.row_label}). Will sync when back online.`
+      );
     } else {
       showToast(`✓ ${payload.product_name} (${payload.col_label}${payload.row_label})`);
       await reloadActiveWarehouse(activeWarehouseId);
@@ -408,26 +515,32 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
   }, []);
 
   const handleConfirmPalletAction = async ({ opType, expectedRowVersion, payload }) => {
-    const deletedSnapshot =
-      opType === 'DEPLETE'
-        ? activeBundle?.pallets?.find((p) => p.id === payload.pallet_id) || null
-        : null;
+    const targetPalletSnap = activeBundle?.pallets?.find((p) => p.id === payload.pallet_id) || null;
+    const deletedSnapshot = opType === 'DEPLETE' ? targetPalletSnap : null;
+
+    const applyOptimisticUpdate = (bundle) => {
+      const nextPallets = bundle.pallets
+        .map((p) => {
+          if (p.id !== payload.pallet_id) return p;
+          const nextQty =
+            opType === 'CONSUMPTION'
+              ? Math.max(0, Number(p.qty) - Number(payload.consume_qty || 0))
+              : opType === 'DEPLETE'
+                ? 0
+                : Number(payload.new_qty ?? 0);
+          return {
+            ...p,
+            qty: nextQty,
+            unit_weight: payload.unit_weight ? Number(payload.unit_weight) : p.unit_weight,
+            status: nextQty <= 0 ? 'depleted' : nextQty < Number(p.nominal_qty || nextQty) ? 'partial' : 'full'
+          };
+        })
+        .filter((p) => p.status !== 'depleted' && Number(p.qty || 0) > 0);
+      return { ...bundle, pallets: nextPallets };
+    };
 
     if (isLocalMode && activeBundle) {
-      const nextPallets = activeBundle.pallets.map((p) => {
-        if (p.id !== payload.pallet_id) return p;
-        const nextQty =
-          opType === 'CONSUMPTION'
-            ? Math.max(0, Number(p.qty) - Number(payload.consume_qty || 0))
-            : Number(payload.new_qty ?? 0);
-        return {
-          ...p,
-          qty: nextQty,
-          unit_weight: payload.unit_weight ? Number(payload.unit_weight) : p.unit_weight,
-          status: nextQty <= 0 ? 'depleted' : nextQty < Number(p.nominal_qty || nextQty) ? 'partial' : 'full'
-        };
-      });
-      const nextBundle = { ...activeBundle, pallets: nextPallets };
+      const nextBundle = applyOptimisticUpdate(activeBundle);
       setActiveBundle(nextBundle);
       syncWarehouseToLegacyBridge(nextBundle);
       if (deletedSnapshot) {
@@ -438,16 +551,40 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       return;
     }
 
+    const opActionLabel =
+      opType === 'DEPLETE'
+        ? (lang === 'en' ? 'Empty' : 'Vaciar')
+        : opType === 'CONSUMPTION'
+          ? (lang === 'en' ? 'Consume' : 'Consumo')
+          : (lang === 'en' ? 'Update' : 'Ajuste');
+    const niceLabel = targetPalletSnap
+      ? `${opActionLabel} ${targetPalletSnap.product_name} (${targetPalletSnap.col_label}${targetPalletSnap.row_label})`
+      : opType;
+
     const res = await executePalletMutation({
       warehouseId: activeWarehouseId,
       opType,
       expectedRowVersion,
       payload,
-      label: opType
+      label: niceLabel
     });
     if (res?.status === 'QUEUED_OFFLINE') {
+      if (activeBundle) {
+        const nextBundle = applyOptimisticUpdate(activeBundle);
+        setActiveBundle(nextBundle);
+        await saveWarehouseCache(activeWarehouseId, nextBundle);
+        syncWarehouseToLegacyBridge(nextBundle);
+      }
       await refreshOutbox();
-      showToast(lang === 'es' ? '⚠ Movimiento encolado offline.' : '⚠ Movement queued offline.');
+      if (deletedSnapshot) {
+        registerUndoDeletedPallet(deletedSnapshot);
+      } else {
+        showToast(
+          lang === 'es'
+            ? '📴 Guardado en cola offline. Se sincronizará automáticamente al volver la señal.'
+            : '📴 Saved to offline queue. Will sync automatically when online.'
+        );
+      }
     } else if (res?.status === 'CONFLICT') {
       showToast(lang === 'es' ? '⚠ Conflicto detectado: el pallet fue modificado por otro turno. Actualizando...' : '⚠ Conflict detected: pallet modified by another shift. Refreshing...');
       await reloadActiveWarehouse(activeWarehouseId);
@@ -520,7 +657,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     }
 
     try {
-      await executePalletMutation({
+      const res = await executePalletMutation({
         warehouseId: activeWarehouseId,
         opType: targetPallet ? 'SWAP_SLOT' : 'MOVE_SLOT',
         expectedRowVersion: sourcePallet.row_version,
@@ -534,8 +671,42 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
           to_col_label: toColLabel,
           to_row_label: toRowLabel
         },
-        label: targetPallet ? 'Swap' : 'Move'
+        label: targetPallet
+          ? `${lang === 'en' ? 'Swap' : 'Intercambio'} ${sourcePallet.col_label}${sourcePallet.row_label} ↔ ${toColLabel}${toRowLabel}`
+          : `${lang === 'en' ? 'Move' : 'Mover'} ${sourcePallet.product_name} → ${toColLabel}${toRowLabel}`
       });
+      if (res?.status === 'QUEUED_OFFLINE') {
+        if (activeBundle) {
+          const nextPallets = activeBundle.pallets.map((p) => {
+            if (p.id === sourcePallet.id) {
+              return { ...p, sector_id: toSectorId, zone: toZone, col_id: toColId, row_id: toRowId, col_label: toColLabel, row_label: toRowLabel };
+            }
+            if (targetPallet && p.id === targetPallet.id) {
+              return {
+                ...p,
+                sector_id: sourcePallet.sector_id,
+                zone: sourcePallet.zone,
+                col_id: sourcePallet.col_id,
+                row_id: sourcePallet.row_id,
+                col_label: sourcePallet.col_label,
+                row_label: sourcePallet.row_label
+              };
+            }
+            return p;
+          });
+          const nextBundle = { ...activeBundle, pallets: nextPallets };
+          setActiveBundle(nextBundle);
+          await saveWarehouseCache(activeWarehouseId, nextBundle);
+          syncWarehouseToLegacyBridge(nextBundle);
+        }
+        await refreshOutbox();
+        showToast(
+          lang === 'es'
+            ? `📴 Movimiento guardado offline (${toColLabel}${toRowLabel}). Se sincronizará al volver la señal.`
+            : `📴 Move saved offline (${toColLabel}${toRowLabel}). Will sync when back online.`
+        );
+        return;
+      }
       await reloadActiveWarehouse(activeWarehouseId);
       showToast(
         targetPallet
@@ -790,8 +961,18 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     }
 
     try {
-      await saveWarehouseBariteSilosCloud(activeBundle.warehouse.id, cleanSilos);
-      showToast(lang === 'es' ? '✓ Silos de barita guardados y sincronizados con Conciliación.' : '✓ Barite silos saved & synced to Conciliation.');
+      const res = await saveWarehouseBariteSilosCloud(activeBundle.warehouse.id, cleanSilos);
+      await saveWarehouseCache(activeBundle.warehouse.id, nextBundle);
+      if (res?.status === 'QUEUED_OFFLINE') {
+        await refreshOutbox();
+        showToast(
+          lang === 'es'
+            ? '📴 Silos de barita guardados offline. Se subirán automáticamente al volver la señal.'
+            : '📴 Barite silos saved offline. Will sync automatically when back online.'
+        );
+      } else {
+        showToast(lang === 'es' ? '✓ Silos de barita guardados y sincronizados con Conciliación.' : '✓ Barite silos saved & synced to Conciliation.');
+      }
     } catch (err) {
       showToast(`❌ ${String(err?.message || err).replace(/^[A-Z_]+:\s*/, '')}`);
       await reloadActiveWarehouse(activeBundle.warehouse.id);
@@ -799,15 +980,47 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
   };
 
   const handleManualSync = async () => {
-    const res = await drainOfflineOutbox();
+    if (syncingOutbox) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showToast(
+        lang === 'es'
+          ? 'Sin conexión a internet. Los cambios permanecen seguros en la cola local.'
+          : 'No internet connection. Changes remain safely queued locally.'
+      );
+      return;
+    }
+    setSyncingOutbox(true);
+    try {
+      const res = await drainOfflineOutbox();
+      await refreshOutbox();
+      if (activeWarehouseId) await reloadActiveWarehouse(activeWarehouseId);
+      loadSummary();
+      showToast(
+        lang === 'es'
+          ? `Sincronizado (${res.synced} enviados, ${res.remaining} pendientes).`
+          : `Synced (${res.synced} sent, ${res.remaining} pending).`
+      );
+    } finally {
+      setSyncingOutbox(false);
+    }
+  };
+
+  const handleDiscardOutboxItem = async (clientRequestId) => {
+    await discardOutboxMutation(clientRequestId);
     await refreshOutbox();
-    await reloadActiveWarehouse(activeWarehouseId);
-    loadSummary();
-    showToast(
-      lang === 'es'
-        ? `Sincronizado (${res.synced} enviados, ${res.remaining} pendientes).`
-        : `Synced (${res.synced} sent, ${res.remaining} pending).`
-    );
+    if (activeWarehouseId) await reloadActiveWarehouse(activeWarehouseId);
+    showToast(lang === 'es' ? 'Cambio descartado de la cola.' : 'Queued change discarded.');
+  };
+
+  const handleRetryOutboxItem = async (clientRequestId) => {
+    setSyncingOutbox(true);
+    try {
+      await retryOutboxConflict(clientRequestId);
+      await refreshOutbox();
+      if (activeWarehouseId) await reloadActiveWarehouse(activeWarehouseId);
+    } finally {
+      setSyncingOutbox(false);
+    }
   };
 
   // Loading & Auth Gate
@@ -966,31 +1179,127 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
               </button>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={handleManualSync}
-                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black uppercase flex items-center gap-1.5 ${
-                    outboxItems.length > 0 || syncStatus === 'offline'
-                      ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-700 dark:text-amber-300'
-                      : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                  }`}
-                  title={tw('syncNowBtn')}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
+                {/* Sync Status & Interactive Offline Queue Popover */}
+                <div className="relative" ref={outboxPopoverRef}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (outboxItems.length > 0 || syncStatus === 'offline') {
+                        setShowOutboxPopover((v) => !v);
+                      } else {
+                        handleManualSync();
+                      }
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black uppercase flex items-center gap-1.5 transition-all ${
                       outboxItems.length > 0 || syncStatus === 'offline'
-                        ? 'bg-amber-500 animate-pulse'
-                        : 'bg-emerald-500 animate-ping'
+                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-700 dark:text-amber-300 shadow-sm'
+                        : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
                     }`}
-                  />
-                  <span>
-                    {outboxItems.length > 0
-                      ? tw('pendingSync', { count: outboxItems.length })
-                      : syncStatus === 'offline'
-                        ? tw('offlineBadge')
-                        : tw('liveBadge')}
-                  </span>
-                </button>
+                    title={tw('syncNowBtn')}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        syncingOutbox
+                          ? 'bg-sky-500 animate-ping'
+                          : outboxItems.length > 0 || syncStatus === 'offline'
+                            ? 'bg-amber-500 animate-pulse'
+                            : 'bg-emerald-500 animate-ping'
+                      }`}
+                    />
+                    <span>
+                      {syncingOutbox
+                        ? (lang === 'en' ? 'Syncing...' : 'Sincronizando...')
+                        : outboxItems.length > 0
+                          ? tw('pendingSync', { count: outboxItems.length })
+                          : syncStatus === 'offline'
+                            ? tw('offlineBadge')
+                            : tw('liveBadge')}
+                    </span>
+                  </button>
+
+                  {showOutboxPopover && (
+                    <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#151c2c] border border-zinc-200 dark:border-slate-700 shadow-2xl p-3.5 z-50 space-y-3">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-100 dark:border-slate-800">
+                        <div>
+                          <div className="text-xs font-black uppercase tracking-wider text-zinc-900 dark:text-white flex items-center gap-1.5">
+                            <Icon name={syncStatus === 'offline' ? 'wifi-off' : 'refresh-cw'} size={13} className="text-amber-500" />
+                            <span>{lang === 'en' ? 'Field Offline Queue' : 'Cola de Sincronización'}</span>
+                          </div>
+                          <p className="text-[10px] font-bold text-zinc-400">
+                            {syncStatus === 'offline'
+                              ? (lang === 'en' ? 'No signal — working offline safely' : 'Sin señal — trabajando offline seguro')
+                              : (lang === 'en' ? 'Online — ready to upload' : 'En línea — listo para subir')}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleManualSync}
+                          disabled={syncingOutbox || syncStatus === 'offline'}
+                          className="px-2.5 py-1.5 rounded-xl bg-halliburton-red hover:bg-red-700 disabled:opacity-40 text-white text-[10px] font-black uppercase tracking-wider"
+                        >
+                          {tw('syncNowBtn')}
+                        </button>
+                      </div>
+
+                      {outboxItems.length === 0 ? (
+                        <p className="text-xs font-bold text-zinc-500 dark:text-slate-400 py-2 text-center">
+                          {lang === 'en' ? 'No pending changes queued.' : 'No hay cambios pendientes en cola.'}
+                        </p>
+                      ) : (
+                        <div className="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5">
+                          {outboxItems.map((m) => (
+                            <div
+                              key={m.client_request_id}
+                              className={`p-2.5 rounded-xl border text-xs flex items-start justify-between gap-2 ${
+                                m.status === 'conflict'
+                                  ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800'
+                                  : 'bg-zinc-50 dark:bg-slate-900/70 border-zinc-200 dark:border-slate-800'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-black text-zinc-900 dark:text-white truncate">{m.label}</div>
+                                <div className="text-[10px] font-bold text-zinc-400">
+                                  {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  {' · '}
+                                  <span className={m.status === 'conflict' ? 'text-red-500 uppercase' : 'text-amber-600 dark:text-amber-400 uppercase'}>
+                                    {m.status === 'conflict'
+                                      ? (lang === 'en' ? 'Conflict' : 'Conflicto')
+                                      : (lang === 'en' ? 'Pending' : 'Pendiente')}
+                                  </span>
+                                </div>
+                                {m.conflict_detail?.reason && (
+                                  <div className="text-[10px] text-red-600 dark:text-red-400 font-semibold mt-0.5 break-words">
+                                    {m.conflict_detail.reason}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {m.status === 'conflict' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRetryOutboxItem(m.client_request_id)}
+                                    className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-zinc-200 dark:border-slate-700 text-zinc-700 dark:text-slate-200 hover:text-halliburton-red"
+                                    title={lang === 'en' ? 'Retry' : 'Reintentar'}
+                                  >
+                                    <Icon name="refresh-cw" size={11} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDiscardOutboxItem(m.client_request_id)}
+                                  className="p-1.5 rounded-lg text-zinc-400 hover:text-red-500"
+                                  title={lang === 'en' ? 'Discard' : 'Descartar'}
+                                >
+                                  <Icon name="trash-2" size={11} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 {!canEdit && (
                   <span className="px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-[11px] font-black uppercase flex items-center gap-1">
@@ -999,18 +1308,85 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
                   </span>
                 )}
 
-                {/* Live Presence Avatars */}
+                {/* Live Presence Avatars + Interactive Who's Online Popover */}
                 {presenceUsers.length > 0 && (
-                  <div className="flex -space-x-1.5" title={presenceUsers.map((u) => u.name).join(', ')}>
-                    {presenceUsers.slice(0, 4).map((u) => (
-                      <div
-                        key={u.userId}
-                        className="w-7 h-7 rounded-full border-2 border-white dark:border-slate-900 text-[10px] font-black text-white flex items-center justify-center shadow"
-                        style={{ backgroundColor: u.color || '#CC0000' }}
-                      >
-                        {u.initials}
+                  <div className="relative" ref={presencePopoverRef}>
+                    <button
+                      type="button"
+                      onClick={() => setShowPresencePopover((v) => !v)}
+                      className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-zinc-200 dark:border-slate-700 transition-colors"
+                      title={lang === 'en' ? 'Connected users in this warehouse' : 'Usuarios conectados en este almacén'}
+                    >
+                      <div className="flex -space-x-1.5">
+                        {presenceUsers.slice(0, 4).map((u) => (
+                          <div
+                            key={u.userId}
+                            className={`w-6 h-6 rounded-full border-2 border-white dark:border-slate-900 text-[9.5px] font-black text-white flex items-center justify-center shadow ${
+                              u.editingSlot ? 'ring-2 ring-sky-400' : ''
+                            }`}
+                            style={{ backgroundColor: u.color || '#CC0000' }}
+                          >
+                            {u.initials}
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                      <span className="text-[10px] font-black text-zinc-600 dark:text-slate-300 pr-0.5">
+                        {presenceUsers.length}
+                      </span>
+                    </button>
+
+                    {showPresencePopover && (
+                      <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#151c2c] border border-zinc-200 dark:border-slate-700 shadow-2xl p-3 z-50 space-y-2">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-zinc-400 px-1 flex items-center justify-between">
+                          <span>{lang === 'en' ? 'Connected now' : 'Conectados ahora'}</span>
+                          <span className="text-emerald-600 dark:text-emerald-400">● {presenceUsers.length}</span>
+                        </div>
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar">
+                          {presenceUsers.map((u) => {
+                            const isMe = u.userId === user?.id;
+                            return (
+                              <div
+                                key={u.userId}
+                                className="flex items-center justify-between gap-2 p-2 rounded-xl bg-zinc-50 dark:bg-slate-900/70 border border-zinc-100 dark:border-slate-800"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className="w-7 h-7 rounded-full text-[10px] font-black text-white flex items-center justify-center shrink-0 shadow-sm"
+                                    style={{ backgroundColor: u.color || '#CC0000' }}
+                                  >
+                                    {u.initials}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-black text-zinc-900 dark:text-white truncate">
+                                      {u.name}{' '}
+                                      {isMe && (
+                                        <span className="text-[10px] font-bold text-zinc-400">
+                                          ({lang === 'en' ? 'You' : 'Tú'})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] font-bold">
+                                      {u.editingSlot ? (
+                                        <span className="text-sky-600 dark:text-sky-400">
+                                          ✏️ {lang === 'en' ? 'Editing' : 'Editando'} {u.editingSlotLabel || u.editingSlot.split(':').slice(1).join('')}
+                                        </span>
+                                      ) : (
+                                        <span className="text-zinc-400">
+                                          {lang === 'en' ? 'Viewing map' : 'Viendo mapa'}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-zinc-200/80 dark:bg-slate-800 text-zinc-600 dark:text-slate-300 shrink-0">
+                                  {u.role}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1118,9 +1494,11 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
             canEdit={canEdit}
             canEditStructure={canEditStructure}
             presenceUsers={presenceUsers}
+            currentUserId={user?.id || null}
+            onSetEditingSlot={setEditingSlotPresence}
             incomingCount={activeBundle.incomingTransfers?.length || 0}
             initialFilterText={mapFilterInit}
-            onOpenReception={(slot) => setReceptionSlot(slot)}
+            onOpenReception={openReceptionModal}
             onOpenPalletAction={openPalletModal}
             onOpenTransfer={null}
             onOpenIncoming={null}
@@ -1225,13 +1603,22 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
 
       <ReceptionModal
         isOpen={Boolean(receptionSlot)}
-        onClose={() => setReceptionSlot(null)}
+        onClose={closeReceptionModal}
         onConfirm={handleConfirmReception}
         warehouse={activeBundle?.warehouse}
         sector={activeSectorObj}
         targetSlot={receptionSlot}
         catalog={activeBundle?.catalog || []}
         existingPallets={activeBundle?.pallets || []}
+        editingBy={
+          receptionSlot
+            ? presenceUsers.find(
+                (u) =>
+                  u.userId !== user?.id &&
+                  u.editingSlot === `${receptionSlot.zone}:${receptionSlot.colId}:${receptionSlot.rowId}`
+              ) || null
+            : null
+        }
         onCatalogAdded={(newProd) =>
           setActiveBundle((prev) => (prev ? { ...prev, catalog: [...prev.catalog, newProd] } : prev))
         }
@@ -1244,6 +1631,15 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
         onConfirm={handleConfirmPalletAction}
         pallet={actionPallet}
         canEdit={canEdit}
+        editingBy={
+          actionPallet
+            ? presenceUsers.find(
+                (u) =>
+                  u.userId !== user?.id &&
+                  u.editingSlot === `${actionPallet.zone}:${actionPallet.col_id}:${actionPallet.row_id}`
+              ) || null
+            : null
+        }
         lang={lang}
       />
 

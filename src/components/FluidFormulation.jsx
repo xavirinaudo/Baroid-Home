@@ -76,8 +76,12 @@ const calculateBrineProperties = (wps, purity) => {
   };
 };
 
-const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
+const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode, padRecipes = [], setPadRecipes, profileSyncState = 'local' }) => {
   const t = translations[lang] || translations['es'];
+  const [recipeNameInput, setRecipeNameInput] = useState('');
+  const [showSaveRecipeBox, setShowSaveRecipeBox] = useState(false);
+  const [activeRecipeId, setActiveRecipeId] = useState(null);
+  const [recipeFeedback, setRecipeFeedback] = useState('');
 
   // Fluid Formulation State
   const [formType, setFormType] = useState('obm'); // 'wbm' or 'obm'
@@ -816,13 +820,163 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
     return () => clearTimeout(timer);
   }, [formType, formSystem, obmAdditives, wbmAdditives]);
 
+  const handleSavePadRecipe = (e) => {
+    if (e) e.preventDefault();
+    const cleanName = String(recipeNameInput || '').trim();
+    if (!cleanName || typeof setPadRecipes !== 'function') return;
+    const densStr = unitMode === 'metric'
+      ? `${Math.round((parseFloat(formSystem.densFinal) || 0) * 119.826)} g/L`
+      : `${(parseFloat(formSystem.densFinal) || 0).toFixed(2)} ppg`;
+    const newRecipe = {
+      id: `pad_${Date.now()}`,
+      name: cleanName,
+      formType,
+      summary: `${formType.toUpperCase()} • ${densStr}${formType === 'obm' ? ` • ${formSystem.owrOil}/${formSystem.owrWater}` : ''}`,
+      formSystem: { ...formSystem },
+      obmAdditives: obmAdditives.map((a) => ({ ...a })),
+      wbmAdditives: wbmAdditives.map((a) => ({ ...a })),
+      savedAt: new Date().toISOString()
+    };
+    setPadRecipes((prev) => [newRecipe, ...(Array.isArray(prev) ? prev : []).filter((r) => r.name.toLowerCase() !== cleanName.toLowerCase())].slice(0, 30));
+    setActiveRecipeId(newRecipe.id);
+    setRecipeNameInput('');
+    setShowSaveRecipeBox(false);
+    setRecipeFeedback(lang === 'en' ? `Saved "${cleanName}"` : `Guardada "${cleanName}"`);
+    setTimeout(() => setRecipeFeedback(''), 2600);
+  };
+
+  const handleLoadPadRecipe = (recipe) => {
+    if (!recipe) return;
+    setFormType(recipe.formType || 'obm');
+    if (recipe.formSystem) setFormSystem({ ...recipe.formSystem });
+    if (Array.isArray(recipe.obmAdditives)) setObmAdditives(recipe.obmAdditives.map((a) => ({ ...a })));
+    if (Array.isArray(recipe.wbmAdditives)) setWbmAdditives(recipe.wbmAdditives.map((a) => ({ ...a })));
+    setActiveRecipeId(recipe.id);
+    setRecipeFeedback(lang === 'en' ? `Loaded "${recipe.name}"` : `Cargada "${recipe.name}"`);
+    setTimeout(() => setRecipeFeedback(''), 2400);
+  };
+
+  const handleDeletePadRecipe = (recipeId) => {
+    if (typeof setPadRecipes !== 'function') return;
+    setPadRecipes((prev) => (Array.isArray(prev) ? prev.filter((r) => r.id !== recipeId) : []));
+    if (activeRecipeId === recipeId) setActiveRecipeId(null);
+  };
+
     return (
     <div className="space-y-6">
-      {/* Unit Toggle Button */}
-      <div className="flex bg-zinc-100 dark:bg-slate-800 p-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 self-start inline-flex">
-        <button onClick={() => setUnitMode('field')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${unitMode === 'field' ? 'bg-halliburton-red text-white shadow-md' : 'text-zinc-500'}`}>{t.unitField}</button>
-        <button onClick={() => setUnitMode('metric')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${unitMode === 'metric' ? 'bg-halliburton-red text-white shadow-md' : 'text-zinc-500'}`}>{t.unitMetric}</button>
+      {/* Top Toolbar: Unit Toggle + Saved PAD Recipes Bar (Cloud Synced per User Profile) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex bg-zinc-100 dark:bg-slate-800 p-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 self-start inline-flex">
+          <button onClick={() => setUnitMode('field')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${unitMode === 'field' ? 'bg-halliburton-red text-white shadow-md' : 'text-zinc-500'}`}>{t.unitField}</button>
+          <button onClick={() => setUnitMode('metric')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${unitMode === 'metric' ? 'bg-halliburton-red text-white shadow-md' : 'text-zinc-500'}`}>{t.unitMetric}</button>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {recipeFeedback && (
+            <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-black">
+              ✓ {recipeFeedback}
+            </span>
+          )}
+          {profileSyncState === 'synced' && (
+            <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span>{lang === 'en' ? 'Profile Synced' : 'Perfil Sincronizado'}</span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowSaveRecipeBox((v) => !v)}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-900 hover:bg-halliburton-red dark:bg-white dark:text-zinc-900 dark:hover:bg-halliburton-red dark:hover:text-white text-white text-[10px] font-black uppercase tracking-widest shadow-sm transition-all"
+          >
+            <Icon name="save" size={13} />
+            <span>{lang === 'en' ? 'Save PAD Recipe' : 'Guardar Receta del PAD'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Inline Save Recipe Form */}
+      {showSaveRecipeBox && (
+        <form
+          onSubmit={handleSavePadRecipe}
+          className="p-4 rounded-2xl bg-white dark:bg-slate-900/80 border-2 border-halliburton-red/40 shadow-md flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 animate-fade-in"
+        >
+          <input
+            type="text"
+            value={recipeNameInput}
+            onChange={(e) => setRecipeNameInput(e.target.value)}
+            placeholder={lang === 'en' ? 'Recipe name (e.g. PAD 45 - OBM 1450 g/L Interm.)' : 'Nombre de la receta (ej. PAD 45 - OBM 1450 g/L Intermedia)'}
+            className="flex-1 px-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-slate-800 border border-zinc-200 dark:border-slate-700 text-xs font-bold text-zinc-900 dark:text-white outline-none focus:border-halliburton-red"
+            autoFocus
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2.5 rounded-xl btn-primary text-[10px] font-black uppercase tracking-widest"
+            >
+              {lang === 'en' ? 'Save' : 'Guardar'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSaveRecipeBox(false)}
+              className="px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-slate-800 text-zinc-500 text-[10px] font-black uppercase tracking-widest"
+            >
+              {lang === 'en' ? 'Cancel' : 'Cancelar'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Saved PAD Recipes Strip */}
+      {Array.isArray(padRecipes) && padRecipes.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900/50 border border-zinc-200 dark:border-slate-800 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Icon name="bookmark" size={12} className="text-halliburton-red" />
+              <span>{lang === 'en' ? `Saved PAD Recipes (${padRecipes.length})` : `Recetas del PAD Guardadas (${padRecipes.length})`}</span>
+            </span>
+            <span className="text-[10px] font-bold text-zinc-400">
+              {lang === 'en' ? 'Click to load' : 'Clic para cargar'}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {padRecipes.map((rec) => {
+              const isSelected = activeRecipeId === rec.id;
+              return (
+                <div
+                  key={rec.id}
+                  className={`inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 rounded-xl border text-xs transition-all ${
+                    isSelected
+                      ? 'bg-halliburton-red text-white border-halliburton-red shadow-sm'
+                      : 'bg-zinc-50 dark:bg-slate-800/80 text-zinc-800 dark:text-zinc-100 border-zinc-200 dark:border-slate-700 hover:border-halliburton-red'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleLoadPadRecipe(rec)}
+                    className="flex items-center gap-2 text-left"
+                    title={rec.summary || rec.name}
+                  >
+                    <span className="font-black tracking-tight">{rec.name}</span>
+                    {rec.summary && (
+                      <span className={`text-[10px] font-mono font-bold ${isSelected ? 'text-white/85' : 'text-zinc-400'}`}>
+                        {rec.summary}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePadRecipe(rec.id)}
+                    className={`p-1 rounded-lg transition-colors ${isSelected ? 'text-white/80 hover:text-white hover:bg-black/15' : 'text-zinc-400 hover:text-red-500'}`}
+                    title={lang === 'en' ? 'Delete recipe' : 'Eliminar receta'}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Side: Inputs */}

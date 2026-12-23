@@ -24,6 +24,8 @@ const WarehouseMapView = ({
   canEdit = true,
   canEditStructure = false,
   presenceUsers = [],
+  currentUserId = null,
+  onSetEditingSlot,
   incomingCount = 0,
   initialFilterText = '',
   onOpenReception,
@@ -121,10 +123,12 @@ const WarehouseMapView = ({
   const editingBySlot = useMemo(() => {
     const map = new Map();
     presenceUsers.forEach((u) => {
-      if (u.editingSlot) map.set(u.editingSlot, u);
+      if (u.editingSlot && (!currentUserId || u.userId !== currentUserId)) {
+        map.set(u.editingSlot, u);
+      }
     });
     return map;
-  }, [presenceUsers]);
+  }, [presenceUsers, currentUserId]);
 
   const selectedPallet = useMemo(
     () => sectorPallets.find((p) => p.id === selectedPalletId) || null,
@@ -353,7 +357,15 @@ const WarehouseMapView = ({
   const handleDragStart = useCallback((e, pallet) => {
     setDraggedPallet(pallet);
     e.dataTransfer.effectAllowed = 'move';
-  }, []);
+    if (onSetEditingSlot && pallet) {
+      onSetEditingSlot(`${pallet.zone}:${pallet.col_id}:${pallet.row_id}`, `${pallet.col_label}${pallet.row_label}`);
+    }
+  }, [onSetEditingSlot]);
+
+  const handleDragEnd = useCallback(() => {
+    setDraggedPallet(null);
+    if (onSetEditingSlot) onSetEditingSlot(null, null);
+  }, [onSetEditingSlot]);
 
   const handleDragOver = useCallback(
     (e) => {
@@ -385,8 +397,9 @@ const WarehouseMapView = ({
         toRowLabel: targetRowLabel
       });
       setDraggedPallet(null);
+      if (onSetEditingSlot) onSetEditingSlot(null, null);
     },
-    [draggedPallet, canEdit, activeSector, onMoveOrSwapPallet]
+    [draggedPallet, canEdit, activeSector, onMoveOrSwapPallet, onSetEditingSlot]
   );
 
   const handleExportCsv = () => {
@@ -887,6 +900,7 @@ const WarehouseMapView = ({
                               onCopyPallet={handleCopyPallet}
                               onQuickDeletePallet={handleQuickDeletePallet}
                               onDragStart={handleDragStart}
+                              onDragEnd={handleDragEnd}
                               onDragOver={handleDragOver}
                               onDrop={handleDrop}
                               lang={lang}

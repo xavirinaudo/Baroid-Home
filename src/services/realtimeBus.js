@@ -20,6 +20,8 @@ export class WarehouseRealtimeManager {
     this.listeners = new Set();
     this.presenceMap = new Map();
     this.currentEditingSlot = null;
+    this.currentEditingLabel = null;
+    this.tabSessionId = `t_${Math.random().toString(36).slice(2, 8)}`;
     this.lastPresenceEmit = 0;
     this.presenceExpiryTimer = null;
     this.idleTimer = null;
@@ -66,7 +68,7 @@ export class WarehouseRealtimeManager {
     } else if (msg.kind === 'PRESENCE_SYNC') {
       this._emit({ type: 'PRESENCE', users: msg.users });
     } else if (msg.kind === 'SET_EDITING_SLOT' && this.isLeader && this.channel) {
-      this._trackPresence(msg.slot, msg.profile);
+      this._trackPresence(msg.slot, msg.profile, msg.slotLabel || null);
     }
   }
 
@@ -121,7 +123,7 @@ export class WarehouseRealtimeManager {
 
     const ch = supabase.channel(channelName, {
       config: {
-        presence: { key: userProfile.id }
+        presence: { key: `${userProfile.id}:${this.tabSessionId}` }
       }
     });
 
@@ -165,23 +167,39 @@ export class WarehouseRealtimeManager {
 
     ch.on('presence', { event: 'sync' }, () => {
       const state = ch.presenceState();
-      const users = [];
+      const byUser = new Map();
       Object.values(state).forEach((entries) => {
         if (Array.isArray(entries) && entries.length > 0) {
           const latest = entries[entries.length - 1];
+          if (!latest?.userId) return;
           // Expirar editing_slot > 65s por seguridad
           const staleSlot = latest.slotTs && (Date.now() - latest.slotTs > 65000);
-          users.push({
-            userId: latest.userId,
-            name: latest.name,
-            initials: latest.initials,
-            color: latest.color || '#CC0000',
-            role: latest.role || 'viewer',
-            editingSlot: staleSlot ? null : (latest.editingSlot || null),
-            lastSeenAt: latest.ts
-          });
+          const activeSlot = staleSlot ? null : (latest.editingSlot || null);
+          const activeLabel = staleSlot ? null : (latest.editingSlotLabel || null);
+          const prev = byUser.get(latest.userId);
+          if (!prev) {
+            byUser.set(latest.userId, {
+              userId: latest.userId,
+              name: latest.name,
+              initials: latest.initials,
+              color: latest.color || '#CC0000',
+              role: latest.role || 'viewer',
+              editingSlot: activeSlot,
+              editingSlotLabel: activeLabel,
+              deviceCount: 1,
+              lastSeenAt: latest.ts
+            });
+          } else {
+            prev.deviceCount += 1;
+            if (activeSlot && (!prev.editingSlot || (latest.slotTs || 0) > (prev.lastSeenAt || 0))) {
+              prev.editingSlot = activeSlot;
+              prev.editingSlotLabel = activeLabel;
+            }
+            prev.lastSeenAt = Math.max(prev.lastSeenAt || 0, latest.ts || 0);
+          }
         }
       });
+      const users = Array.from(byUser.values());
       this._emit({ type: 'PRESENCE', users });
       if (this.bc) {
         try { this.bc.postMessage({ kind: 'PRESENCE_SYNC', warehouseId, users }); } catch (e) {}
@@ -205,7 +223,7 @@ export class WarehouseRealtimeManager {
     this.channel = ch;
   }
 
-  async _trackPresence(editingSlot, profile) {
+  async _trackPresence(editingSlot, profile, slotLabel = null) {
     if (!this.channel || !profile) return;
     try {
       await this.channel.track({
@@ -215,6 +233,7 @@ export class WarehouseRealtimeManager {
         color: profile.avatar_color || '#CC0000',
         role: profile.currentRole || 'viewer',
         editingSlot: editingSlot || null,
+        editingSlotLabel: editingSlot ? (slotLabel || null) : null,
         slotTs: editingSlot ? Date.now() : null,
         ts: Date.now()
       });
@@ -225,28 +244,30 @@ export class WarehouseRealtimeManager {
    * Emite editing_slot SOLO en eventos discretos (modal open/close, drag start/end)
    * con throttle >= 500ms y auto-expiración de 60s.
    */
-  setEditingSlot(slotKey) {
+  setEditingSlot(slotKey, slotLabel = null) {
     this._resetIdleTimer();
     const now = Date.now();
     if (slotKey === this.currentEditingSlot && now - this.lastPresenceEmit < 500) return;
     this.currentEditingSlot = slotKey;
+    this.currentEditingLabel = slotLabel;
     this.lastPresenceEmit = now;
 
     if (this.presenceExpiryTimer) clearTimeout(this.presenceExpiryTimer);
     if (slotKey) {
       this.presenceExpiryTimer = setTimeout(() => {
-        this.setEditingSlot(null);
+        this.setEditingSlot(null, null);
       }, 60000);
     }
 
     if (this.isLeader && this.channel && this.userProfile) {
-      this._trackPresence(slotKey, this.userProfile);
+      this._trackPresence(slotKey, this.userProfile, slotLabel);
     } else if (this.bc && this.warehouseId) {
       try {
         this.bc.postMessage({
           kind: 'SET_EDITING_SLOT',
           warehouseId: this.warehouseId,
           slot: slotKey,
+          slotLabel: slotLabel || null,
           profile: this.userProfile
         });
       } catch (e) {}
