@@ -1012,8 +1012,8 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
             initialFilterText={mapFilterInit}
             onOpenReception={(slot) => setReceptionSlot(slot)}
             onOpenPalletAction={openPalletModal}
-            onOpenTransfer={!isLocalMode ? (pal) => setTransferPallet(pal) : null}
-            onOpenIncoming={!isLocalMode ? () => setShowIncomingModal(true) : null}
+            onOpenTransfer={null}
+            onOpenIncoming={null}
             onOpenBuilder={() => setActiveView('builder')}
             onOpenShare={!isLocalMode ? () => setShareTargetWh(activeBundle.warehouse) : null}
             onImportJsonFile={handleImportJsonFile}
@@ -1131,8 +1131,6 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
         isOpen={Boolean(actionPallet)}
         onClose={closePalletModal}
         onConfirm={handleConfirmPalletAction}
-        onOpenTransfer={!isLocalMode ? (pal) => setTransferPallet(pal) : null}
-        warehouse={activeBundle?.warehouse}
         pallet={actionPallet}
         canEdit={canEdit}
         lang={lang}

@@ -217,103 +217,66 @@ const CommandCenterView = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {filteredWarehouses.map((w) => {
-              const badge = getSiteBadge(w.warehouse_type);
-              return (
-                <div
-                  key={w.id}
-                  className="bg-white dark:bg-[#151c2c] rounded-3xl border border-zinc-200 dark:border-slate-800 p-5 card-shadow flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-black uppercase ${badge.cls}`}>
-                            {badge.label}
-                          </span>
-                          <span className="font-mono text-[11px] font-black text-zinc-400">{w.code}</span>
-                          {w.allow_passcode_join && (
-                            <Icon name="lock" size={12} className="text-zinc-400" />
-                          )}
-                        </div>
-                        <h4 className="title-font text-lg font-black text-zinc-900 dark:text-white truncate mt-1">
-                          {w.name}
-                        </h4>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase shrink-0 ${
-                          w.my_role === 'owner'
-                            ? 'bg-red-50 dark:bg-red-950/40 text-halliburton-red'
-                            : w.my_role === 'editor'
-                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300'
-                        }`}
-                      >
-                        {getRoleLabel(w.my_role)}
+            {filteredWarehouses.map((w) => (
+              <div
+                key={w.id}
+                className="bg-white dark:bg-[#151c2c] rounded-3xl border border-zinc-200 dark:border-slate-800 p-5 card-shadow flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[11px] font-black uppercase tracking-wider text-zinc-400 dark:text-slate-500">
+                        {w.code}
                       </span>
+                      <h4 className="title-font text-xl font-black text-zinc-900 dark:text-white truncate mt-0.5">
+                        {w.name}
+                      </h4>
                     </div>
-
-                    <div className="grid grid-cols-3 gap-2 text-center p-3 rounded-2xl bg-zinc-50 dark:bg-slate-900/60 border border-zinc-200/80 dark:border-slate-800">
-                      <div>
-                        <span className="text-[10px] font-black uppercase text-zinc-400 block">Pallets</span>
-                        <span className="text-base font-black tabular-nums text-zinc-900 dark:text-white">
-                          {w.active_pallets || 0}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-black uppercase text-zinc-400 block">Sólidos</span>
-                        <span className="text-sm font-black tabular-nums text-zinc-900 dark:text-white">
-                          {formatQty(w.total_solids_kg || 0, lang, 0)} kg
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-black uppercase text-zinc-400 block">Líquidos</span>
-                        <span className="text-sm font-black tabular-nums text-purple-700 dark:text-purple-300">
-                          {formatQty(w.total_liquids_lt || 0, lang, 0)} L
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap text-[11px] font-bold">
-                      {Number(w.partial_pallets || 0) > 0 && (
-                        <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300">
-                          ⚠ {w.partial_pallets} {tw('partialsBtn').toLowerCase()}
-                        </span>
-                      )}
-                      {Number(w.incoming_transfers || 0) > 0 && (
-                        <span className="px-2 py-0.5 rounded-lg bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 animate-pulse">
-                          🚚 {w.incoming_transfers} IN TRANSIT
-                        </span>
-                      )}
-                      <span className="text-zinc-400 ml-auto">
-                        👥 {w.members_count || 1}
-                      </span>
-                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase shrink-0 ${
+                        w.my_role === 'owner'
+                          ? 'bg-red-50 dark:bg-red-950/40 text-halliburton-red'
+                          : w.my_role === 'editor'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300'
+                      }`}
+                    >
+                      {getRoleLabel(w.my_role)}
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-2 pt-2 border-t border-zinc-100 dark:border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => onOpenWarehouse(w.id)}
-                      className="flex-1 py-2.5 px-4 btn-primary rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5"
-                    >
-                      <span>{tw('openMapBtn')}</span>
-                      <Icon name="arrow-right" size={14} />
-                    </button>
-                    {w.my_role === 'owner' && onOpenShareModal && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenShareModal(w)}
-                        className="p-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-600 dark:text-slate-300"
-                        title={tw('sharePermissionsBtn')}
-                      >
-                        <Icon name="settings" size={15} />
-                      </button>
-                    )}
+                  <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-zinc-50 dark:bg-slate-900/60 border border-zinc-200/80 dark:border-slate-800">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-zinc-400">
+                      {lang === 'es' ? 'Pallets en almacén' : 'Pallets in warehouse'}
+                    </span>
+                    <span className="text-lg font-black tabular-nums text-zinc-900 dark:text-white">
+                      {w.active_pallets || 0}
+                    </span>
                   </div>
                 </div>
-              );
-            })}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenWarehouse(w.id)}
+                    className="flex-1 py-2.5 px-4 btn-primary rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5"
+                  >
+                    <span>{tw('openMapBtn')}</span>
+                    <Icon name="arrow-right" size={14} />
+                  </button>
+                  {w.my_role === 'owner' && onOpenShareModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenShareModal(w)}
+                      className="p-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-600 dark:text-slate-300"
+                      title={tw('sharePermissionsBtn')}
+                    >
+                      <Icon name="settings" size={15} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

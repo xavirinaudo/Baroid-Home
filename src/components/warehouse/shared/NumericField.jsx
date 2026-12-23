@@ -22,6 +22,7 @@ const NumericField = ({
   onChange,
   label,
   unit = '',
+  hideLabelUnit = false,
   placeholder = '0',
   min = 0,
   max = Infinity,
@@ -112,11 +113,11 @@ const NumericField = ({
   const interp = ambiguousRaw ? getAmbiguousInterpretations(ambiguousRaw) : null;
 
   return (
-    <div className={`space-y-1.5 ${className}`}>
+    <div className={`flex flex-col gap-1.5 ${className}`}>
       {label && (
-        <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300">
+        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 leading-tight whitespace-nowrap truncate">
           {label}
-          {unit && <span className="ml-1.5 text-halliburton-red font-black">({unit})</span>}
+          {unit && !hideLabelUnit && <span className="ml-1.5 text-halliburton-red font-black">({unit})</span>}
         </label>
       )}
 

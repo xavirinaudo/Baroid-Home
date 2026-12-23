@@ -5,7 +5,7 @@ export const OFFICIAL_BAROID_CATALOG = [
   // SÓLIDOS - Control de Filtrado, Alcalinidad, Viscosidad y Pérdida de Circulación
   { sapCode: "798584", name: "LIME FG", type: "solido", defaultPackage: "Bolsa 20 kg", unitWeight: 20, unit: "KG", wellsightFactor: 20, nominalPallet: 1200, softMax: 1400, hardMax: 2200, color: "#1D4ED8" },
   { sapCode: "100001", name: "GELTONE® II", type: "solido", defaultPackage: "Bolsa 22.68 kg", unitWeight: 22.68, unit: "KG", wellsightFactor: 22.68, nominalPallet: 1134, softMax: 1361, hardMax: 2268, color: "#15803D" },
-  { sapCode: "100002", name: "BARABLOK™ 400 NA", type: "solido", defaultPackage: "Bolsa 25 kg", unitWeight: 25, unit: "KG", wellsightFactor: 25, nominalPallet: 1250, softMax: 1500, hardMax: 2500, color: "#374151" },
+  { sapCode: "100002", name: "BARABLOK™ 400 NA", type: "solido", defaultPackage: "Bolsa 25 kg", unitWeight: 25, unit: "KG", wellsightFactor: 25, nominalPallet: 1125, softMax: 1500, hardMax: 2500, color: "#374151" },
   { sapCode: "100003", name: "Cloruro de Calcio (CaCl₂)", type: "solido", defaultPackage: "Bolsa 25 kg", unitWeight: 25, unit: "KG", wellsightFactor: 25, nominalPallet: 1250, softMax: 1500, hardMax: 2500, color: "#C2410C" },
   { sapCode: "100004", name: "BARACARB®-DF FINE", type: "solido", defaultPackage: "Bolsa 25 kg", unitWeight: 25, unit: "KG", wellsightFactor: 25, nominalPallet: 1250, softMax: 1500, hardMax: 2500, color: "#475569" },
   { sapCode: "100005", name: "BARACARB®-DF MEDIUM", type: "solido", defaultPackage: "Bolsa 25 kg", unitWeight: 25, unit: "KG", wellsightFactor: 25, nominalPallet: 1250, softMax: 1500, hardMax: 2500, color: "#52525B" },

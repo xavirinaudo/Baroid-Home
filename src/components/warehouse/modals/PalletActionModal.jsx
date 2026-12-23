@@ -8,7 +8,7 @@ import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
 const getPackageKindLabel = (unit, unitWeight, lang) => {
   const w = Number(unitWeight) || 0;
   if (unit === 'LT') {
-    if (w >= 900) return lang === 'es' ? 'IBC / Totes' : 'IBC Totes';
+    if (w >= 900) return 'IBC';
     if (w >= 100) return lang === 'es' ? 'Tambores' : 'Drums';
     return lang === 'es' ? 'Baldes' : 'Pails';
   }
@@ -18,26 +18,25 @@ const getPackageKindLabel = (unit, unitWeight, lang) => {
 
 /**
  * Modal simple y rápido al hacer doble clic en un pallet:
- * - Elegir Consumo (−) o Cantidad que queda (=)
- * - Cargar en Bolsas/Bolsones/Tambores/IBC/Baldes (con empaquetado editable) o directo en KG/LT
- * - Sin steppers -5/-1/+1/+5 y sin campos burocráticos
+ * - Predeterminado: "Cantidad que queda (=)" (primera pestaña). También permite "Consumo (−)".
+ * - Cargar en Bolsas/Bolsones/Tambores/IBC/Baldes (con empaquetado editable) o directo en KG/LT.
+ * - Casillas perfectamente alineadas en altura y ubicación.
+ * - Sin envío entre almacenes por el momento.
  */
 const PalletActionModal = ({
   isOpen,
   onClose,
   onConfirm,
-  onOpenTransfer,
-  warehouse,
   pallet,
   canEdit = true,
   lang = 'es'
 }) => {
   const tw = useWarehouseI18n(lang);
-  const [actionTab, setActionTab] = useState('consume'); // 'consume' | 'recount'
+  const [actionTab, setActionTab] = useState('recount'); // 'recount' (predeterminado) | 'consume'
   const [inputMode, setInputMode] = useState('packages'); // 'packages' | 'direct'
   const [unitWeight, setUnitWeight] = useState(25);
-  const [packagesInput, setPackagesInput] = useState(1);
-  const [directInput, setDirectInput] = useState(0);
+  const [packagesInput, setPackagesInput] = useState('');
+  const [directInput, setDirectInput] = useState('');
   const [hasAmbiguity, setHasAmbiguity] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -52,7 +51,7 @@ const PalletActionModal = ({
 
   useEffect(() => {
     if (!isOpen || !pallet) return;
-    setActionTab('consume');
+    setActionTab('recount');
     setUnitWeight(defaultUw);
     setInputMode(defaultUw > 1 && currentQty >= defaultUw ? 'packages' : 'direct');
     setPackagesInput('');
@@ -62,8 +61,9 @@ const PalletActionModal = ({
   }, [isOpen, pallet?.id, defaultUw]);
 
   const preview = useMemo(() => {
-    const rawNum = inputMode === 'packages' ? Number(packagesInput) : Number(directInput);
-    const hasVal = (inputMode === 'packages' ? packagesInput !== '' : directInput !== '') && Number.isFinite(rawNum);
+    const rawStr = inputMode === 'packages' ? packagesInput : directInput;
+    const rawNum = Number(rawStr);
+    const hasVal = rawStr !== '' && Number.isFinite(rawNum);
     const enteredVal = hasVal
       ? inputMode === 'packages'
         ? roundQty(rawNum * (Number(unitWeight) || defaultUw), 2)
@@ -72,11 +72,13 @@ const PalletActionModal = ({
 
     if (actionTab === 'consume') {
       const after = roundQty(currentQty - enteredVal, 2);
-      return { before: currentQty, delta: -enteredVal, after, hasVal };
+      const delta = enteredVal === 0 ? 0 : -enteredVal;
+      return { before: currentQty, delta, after, hasVal };
     }
     if (!hasVal) return { before: currentQty, delta: 0, after: currentQty, hasVal: false };
     const after = Math.max(0, enteredVal);
-    return { before: currentQty, delta: roundQty(after - currentQty, 2), after, hasVal: true };
+    const diff = roundQty(after - currentQty, 2);
+    return { before: currentQty, delta: diff === 0 ? 0 : diff, after, hasVal: true };
   }, [actionTab, inputMode, packagesInput, directInput, currentQty, unitWeight, defaultUw]);
 
   const isNegative = preview.after < 0;
@@ -104,7 +106,7 @@ const PalletActionModal = ({
 
     setBusy(true);
     try {
-      let opType = 'CONSUMPTION';
+      let opType = 'RECONCILIATION_ADJ';
       const payload = {
         pallet_id: pallet.id,
         expected_product_id: pallet.product_id,
@@ -142,13 +144,23 @@ const PalletActionModal = ({
     executeConfirm(false);
   };
 
+  const perUnitLabel =
+    unit === 'LT'
+      ? (lang === 'es' ? 'LT por envase' : 'LT per unit')
+      : (lang === 'es' ? 'KG por envase' : 'KG per unit');
+
+  const pkgInputLabel =
+    actionTab === 'recount'
+      ? (lang === 'es' ? `Quedan (${pkgLabel})` : `Left (${pkgLabel})`)
+      : (lang === 'es' ? `Consumo (${pkgLabel})` : `Consume (${pkgLabel})`);
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
       <div
         data-form-container
         className="w-full max-w-md bg-white dark:bg-[#151c2c] rounded-[2.5rem] border border-zinc-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-modal-in"
       >
-        <div className={`h-2 w-full ${actionTab === 'consume' ? 'bg-halliburton-red' : 'bg-blue-600'}`} />
+        <div className={`h-2 w-full ${actionTab === 'recount' ? 'bg-halliburton-red' : 'bg-zinc-900 dark:bg-slate-600'}`} />
 
         <div className="px-6 py-4 border-b border-zinc-200 dark:border-slate-800 flex items-start justify-between gap-3">
           <div>
@@ -190,25 +202,25 @@ const PalletActionModal = ({
             </div>
           )}
 
-          {/* 2 Pestañas claras: Consumo (−) vs Cantidad que queda (=) */}
+          {/* 2 Pestañas claras: Cantidad que queda (=) PREDETERMINADA primero, Consumo (−) segundo */}
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-zinc-100 dark:bg-slate-900 border border-zinc-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => { setActionTab('recount'); setPackagesInput(''); setDirectInput(''); }}
+              className={`py-2.5 px-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                actionTab === 'recount' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-600 dark:text-slate-400'
+              }`}
+            >
+              {lang === 'es' ? 'Cantidad que queda (=)' : 'Remaining Qty (=)'}
+            </button>
             <button
               type="button"
               onClick={() => { setActionTab('consume'); setPackagesInput(''); setDirectInput(''); }}
               className={`py-2.5 px-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
-                actionTab === 'consume' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-600 dark:text-slate-400'
+                actionTab === 'consume' ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 shadow' : 'text-zinc-600 dark:text-slate-400'
               }`}
             >
               {lang === 'es' ? 'Consumo (−)' : 'Consume (−)'}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActionTab('recount'); setPackagesInput(currentPackages); setDirectInput(currentQty); }}
-              className={`py-2.5 px-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
-                actionTab === 'recount' ? 'bg-blue-600 text-white shadow' : 'text-zinc-600 dark:text-slate-400'
-              }`}
-            >
-              {lang === 'es' ? 'Cantidad que queda (=)' : 'Remaining Qty (=)'}
             </button>
           </div>
 
@@ -236,17 +248,13 @@ const PalletActionModal = ({
             </button>
           </div>
 
+          {/* Casillas perfectamente alineadas */}
           {inputMode === 'packages' ? (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 items-end">
               <NumericField
                 autoFocus
-                label={
-                  actionTab === 'consume'
-                    ? (lang === 'es'
-                        ? `${pkgLabel} ${pkgLabel === 'Bolsas' ? 'consumidas' : 'consumidos'}`
-                        : `${pkgLabel} consumed`)
-                    : (lang === 'es' ? `${pkgLabel} que quedan` : `${pkgLabel} left`)
-                }
+                label={pkgInputLabel}
+                placeholder={actionTab === 'recount' ? String(currentPackages) : '0'}
                 value={packagesInput}
                 onChange={setPackagesInput}
                 submitOnEnter
@@ -255,8 +263,9 @@ const PalletActionModal = ({
                 onAmbiguityChange={setHasAmbiguity}
               />
               <NumericField
-                label={tw('unitWeightLabel')}
+                label={perUnitLabel}
                 unit={unit}
+                hideLabelUnit
                 value={unitWeight}
                 onChange={setUnitWeight}
                 submitOnEnter
@@ -268,8 +277,10 @@ const PalletActionModal = ({
           ) : (
             <NumericField
               autoFocus
-              label={actionTab === 'consume' ? tw('consumeQtyLabel') : tw('remainingQtyLabel')}
+              label={actionTab === 'recount' ? tw('remainingQtyLabel') : tw('consumeQtyLabel')}
+              placeholder={actionTab === 'recount' ? String(currentQty) : '0'}
               unit={unit}
+              hideLabelUnit
               value={directInput}
               onChange={setDirectInput}
               submitOnEnter
@@ -314,28 +325,17 @@ const PalletActionModal = ({
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              {canEdit && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => executeConfirm(true)}
-                  className="min-h-[44px] px-3 rounded-2xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-halliburton-red border border-red-200 dark:border-red-900 text-xs font-black uppercase tracking-wider flex items-center gap-1"
-                >
-                  <Icon name="trash-2" size={13} />
-                  <span>{lang === 'es' ? 'Vaciar a 0' : 'Empty to 0'}</span>
-                </button>
-              )}
-              {canEdit && onOpenTransfer && (
-                <button
-                  type="button"
-                  onClick={() => { onClose(); onOpenTransfer(pallet); }}
-                  className="min-h-[44px] px-3 rounded-2xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-black uppercase tracking-wider flex items-center gap-1"
-                >
-                  <Icon name="truck" size={13} />
-                </button>
-              )}
-            </div>
+            {canEdit && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => executeConfirm(true)}
+                className="min-h-[44px] px-3.5 rounded-2xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-halliburton-red border border-red-200 dark:border-red-900 text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
+              >
+                <Icon name="trash-2" size={13} />
+                <span>{lang === 'es' ? 'Vaciar a 0' : 'Empty to 0'}</span>
+              </button>
+            )}
 
             <div className="flex gap-2 ml-auto">
               <button

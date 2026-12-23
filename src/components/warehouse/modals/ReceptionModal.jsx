@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import Icon from '../../Icon';
 import NumericField from '../shared/NumericField';
 import { createCustomProductCloud } from '../../../services/warehouseApi';
+import { getShortProductName } from '../../../data/baroidProductCatalog';
 import { normalizeLotCode, analyzeLotConflicts } from '../../../utils/lotUtils';
 import { formatQty, roundQty } from '../../../utils/decimalUtils';
 import { handleKeyDownEnterNext, useEscapeStack } from '../../../utils/keyboardNavigation';
@@ -10,7 +11,7 @@ import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
 const getPackageKindLabel = (unit, unitWeight, lang) => {
   const w = Number(unitWeight) || 0;
   if (unit === 'LT') {
-    if (w >= 900) return lang === 'es' ? 'IBC / Totes' : 'IBC Totes';
+    if (w >= 900) return lang === 'es' ? 'IBC' : 'IBC';
     if (w >= 100) return lang === 'es' ? 'Tambores' : 'Drums';
     return lang === 'es' ? 'Baldes' : 'Pails';
   }
@@ -18,12 +19,15 @@ const getPackageKindLabel = (unit, unitWeight, lang) => {
   return lang === 'es' ? 'Bolsas' : 'Bags';
 };
 
+const getLastProductKey = (whId) => `baroid_wh_last_prod_${whId || 'local'}`;
+
 /**
- * Modal de Recepción de Pallet — Ultra-limpio y rápido:
+ * Modal de Recepción de Pallet — Rápido, alineado e inteligente:
+ * - Prioriza automáticamente los productos ya presentes en este almacén (chips rápidos + optgroup).
+ * - Recuerda el último producto agregado en el almacén para agilizar cargas repetitivas.
  * - Permite elegir CUALQUIER producto (sólido o líquido) en cualquier celda sin restricción de zona.
  * - Solo muestra el nombre limpio del producto (sin descripción entre paréntesis).
- * - Lote + Cantidad de envases + Peso/Vol. por envase editable + Total a ingresar (sin steppers -5/-1/+1/+5).
- * - Sin campos innecesarios (remito, vencimiento ni observaciones).
+ * - Conserva recomendación de lote similar y casillas perfectamente alineadas.
  */
 const ReceptionModal = ({
   isOpen,
@@ -44,9 +48,9 @@ const ReceptionModal = ({
   const [customUnit, setCustomUnit] = useState('KG');
   const [lotInput, setLotInput] = useState('');
   const [entryMode, setEntryMode] = useState('packages'); // 'packages' | 'direct'
-  const [packageCount, setPackageCount] = useState(50);
+  const [packageCount, setPackageCount] = useState(45);
   const [unitWeight, setUnitWeight] = useState(25);
-  const [directQty, setDirectQty] = useState(1250);
+  const [directQty, setDirectQty] = useState(1125);
   const [hasAmbiguity, setHasAmbiguity] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -55,16 +59,55 @@ const ReceptionModal = ({
 
   const zone = targetSlot?.zone || (sector?.sector_type === 'dual' ? 'solidos' : 'mixto');
 
-  // Todos los productos (sólidos y líquidos juntos, ordenados alfabéticamente)
-  const allCatalogSorted = useMemo(
-    () => [...catalog].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
-    [catalog]
-  );
+  // Ranking de productos ya existentes en este almacén (más usados primero) + resto del catálogo alfabético
+  const { inWarehouseCatalog, otherCatalog } = useMemo(() => {
+    const countById = new Map();
+    const countByName = new Map();
+    existingPallets.forEach((p) => {
+      const q = Number(p.qty ?? p.quantity ?? 0);
+      if (q <= 0 || p.status === 'depleted' || p.status === 'in_transit') return;
+      if (p.product_id) {
+        countById.set(p.product_id, (countById.get(p.product_id) || 0) + 1);
+      }
+      const nKey = String(p.product_name || p.product || '').trim().toLowerCase();
+      if (nKey) {
+        countByName.set(nKey, (countByName.get(nKey) || 0) + 1);
+      }
+    });
+
+    const active = [];
+    const rest = [];
+    catalog.forEach((c) => {
+      const byId = countById.get(c.id) || 0;
+      const byName = countByName.get(String(c.name || '').trim().toLowerCase()) || 0;
+      const freq = Math.max(byId, byName);
+      if (freq > 0) {
+        active.push({ ...c, _freq: freq });
+      } else {
+        rest.push(c);
+      }
+    });
+
+    active.sort((a, b) => b._freq - a._freq || String(a.name || '').localeCompare(String(b.name || '')));
+    rest.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    return { inWarehouseCatalog: active, otherCatalog: rest };
+  }, [catalog, existingPallets]);
 
   const selectedProduct = useMemo(
     () => catalog.find((c) => c.id === productId) || null,
     [catalog, productId]
   );
+
+  const applyProductDefaults = (prod) => {
+    if (!prod) return;
+    const uw = Number(prod.unit_weight || prod.unitWeight || 25);
+    const isBarablok = String(prod.name || '').toUpperCase().includes('BARABLOK');
+    const rawNom = Number(prod.nominal_pallet_qty || prod.nominalPallet || 0);
+    const nom = isBarablok && uw === 25 && (!rawNom || rawNom === 1250) ? 1125 : (rawNom || uw * 50);
+    setUnitWeight(uw);
+    setPackageCount(Math.max(1, Math.round(nom / uw)));
+    setDirectQty(nom);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -76,18 +119,30 @@ const ReceptionModal = ({
     setEntryMode('packages');
     setHasAmbiguity(false);
 
-    if (allCatalogSorted.length > 0) {
-      const first = allCatalogSorted[0];
-      setProductId(first.id);
-      const uw = Number(first.unit_weight || first.unitWeight || 25);
-      const nom = Number(first.nominal_pallet_qty || first.nominalPallet || uw * 50);
-      setUnitWeight(uw);
-      setPackageCount(Math.max(1, Math.round(nom / uw)));
-      setDirectQty(nom);
+    // 1) Último producto agregado en este almacén -> 2) Más frecuente en este almacén -> 3) Primero del catálogo
+    let initialProd = null;
+    try {
+      const savedId = window.localStorage.getItem(getLastProductKey(warehouse?.id));
+      if (savedId) {
+        initialProd = catalog.find((c) => c.id === savedId) || null;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    if (!initialProd && inWarehouseCatalog.length > 0) {
+      initialProd = inWarehouseCatalog[0];
+    }
+    if (!initialProd && otherCatalog.length > 0) {
+      initialProd = otherCatalog[0];
+    }
+
+    if (initialProd) {
+      setProductId(initialProd.id);
+      applyProductDefaults(initialProd);
     } else {
       setProductId('');
     }
-  }, [isOpen, targetSlot?.colId, targetSlot?.rowId]);
+  }, [isOpen, targetSlot?.colId, targetSlot?.rowId, warehouse?.id]);
 
   const handleProductChange = (nextId) => {
     setErrorMsg('');
@@ -95,19 +150,15 @@ const ReceptionModal = ({
       setIsCustom(true);
       setProductId('');
       setUnitWeight(25);
-      setPackageCount(50);
-      setDirectQty(1250);
+      setPackageCount(45);
+      setDirectQty(1125);
       return;
     }
     setIsCustom(false);
     setProductId(nextId);
     const prod = catalog.find((c) => c.id === nextId);
     if (prod) {
-      const uw = Number(prod.unit_weight || prod.unitWeight || 25);
-      const nom = Number(prod.nominal_pallet_qty || prod.nominalPallet || uw * 50);
-      setUnitWeight(uw);
-      setPackageCount(Math.max(1, Math.round(nom / uw)));
-      setDirectQty(nom);
+      applyProductDefaults(prod);
     }
   };
 
@@ -170,6 +221,12 @@ const ReceptionModal = ({
         return;
       }
 
+      try {
+        window.localStorage.setItem(getLastProductKey(warehouse?.id), resolvedProduct.id);
+      } catch {
+        // ignore storage errors
+      }
+
       await onConfirm({
         sector_id: sector.id,
         zone,
@@ -197,6 +254,11 @@ const ReceptionModal = ({
       setBusy(false);
     }
   };
+
+  const perUnitLabel =
+    activeUnit === 'LT'
+      ? (lang === 'es' ? 'LT por envase' : 'LT per unit')
+      : (lang === 'es' ? 'KG por envase' : 'KG per unit');
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
@@ -236,24 +298,62 @@ const ReceptionModal = ({
             </div>
           )}
 
-          {/* Producto (Solo nombre limpio, TODOS sólidos y líquidos) */}
-          <div>
-            <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
+          {/* Producto: accesos rápidos de este almacén + desplegable agrupado */}
+          <div className="space-y-2">
+            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300">
               {tw('productLabel')}
             </label>
+
+            {inWarehouseCatalog.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {inWarehouseCatalog.slice(0, 8).map((c) => {
+                  const active = !isCustom && productId === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => handleProductChange(c.id)}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 border ${
+                        active
+                          ? 'bg-halliburton-red text-white border-halliburton-red shadow-sm'
+                          : 'bg-zinc-50 hover:bg-zinc-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-zinc-700 dark:text-slate-200 border-zinc-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: active ? '#FFFFFF' : (c.color_hex || c.color || '#CC0000') }}
+                      />
+                      <span>{getShortProductName(c.name)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <select
-              autoFocus
               value={isCustom ? '__CUSTOM__' : productId}
               onChange={(e) => handleProductChange(e.target.value)}
               onKeyDown={handleKeyDownEnterNext}
               className="w-full min-h-[46px] input-style text-sm font-bold"
             >
               <option value="">{tw('selectProductPlaceholder')}</option>
-              {allCatalogSorted.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {inWarehouseCatalog.length > 0 && (
+                <optgroup label={lang === 'es' ? '★ En este almacén (Más usados)' : '★ In this warehouse (Most used)'}>
+                  {inWarehouseCatalog.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label={lang === 'es' ? 'Catálogo completo Baroid' : 'Full Baroid Catalog'}>
+                {otherCatalog.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </optgroup>
               {warehouse?.id && <option value="__CUSTOM__">{tw('customProductOption')}</option>}
             </select>
           </div>
@@ -281,13 +381,14 @@ const ReceptionModal = ({
             </div>
           )}
 
-          {/* Número de Lote */}
+          {/* Número de Lote + Recomendación de lote similar */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300">
+            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300">
               {tw('lotNumberLabel')}
             </label>
             <input
               type="text"
+              autoFocus
               value={lotInput}
               onChange={(e) => setLotInput(e.target.value.toUpperCase())}
               onBlur={() => setLotInput((prev) => (prev.trim() ? normalizeLotCode(prev).displayNorm : ''))}
@@ -321,7 +422,7 @@ const ReceptionModal = ({
               type="button"
               tabIndex={-1}
               onClick={() => setEntryMode('packages')}
-              className={`py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
+              className={`py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
                 entryMode === 'packages' ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 shadow' : 'text-zinc-500'
               }`}
             >
@@ -331,7 +432,7 @@ const ReceptionModal = ({
               type="button"
               tabIndex={-1}
               onClick={() => setEntryMode('direct')}
-              className={`py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
+              className={`py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
                 entryMode === 'direct' ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 shadow' : 'text-zinc-500'
               }`}
             >
@@ -339,8 +440,9 @@ const ReceptionModal = ({
             </button>
           </div>
 
+          {/* Casillas perfectamente alineadas */}
           {entryMode === 'packages' ? (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 items-end">
               <NumericField
                 label={lang === 'es' ? `Cant. ${pkgLabel}` : `${pkgLabel} Qty`}
                 value={packageCount}
@@ -349,8 +451,9 @@ const ReceptionModal = ({
                 onAmbiguityChange={setHasAmbiguity}
               />
               <NumericField
-                label={tw('unitWeightLabel')}
+                label={perUnitLabel}
                 unit={activeUnit}
+                hideLabelUnit
                 value={unitWeight}
                 onChange={setUnitWeight}
                 submitOnEnter
@@ -361,8 +464,9 @@ const ReceptionModal = ({
             </div>
           ) : (
             <NumericField
-              label={tw('directQtyLabel')}
+              label={tw('totalToReceiveLabel')}
               unit={activeUnit}
+              hideLabelUnit
               value={directQty}
               onChange={setDirectQty}
               submitOnEnter
@@ -372,35 +476,38 @@ const ReceptionModal = ({
             />
           )}
 
-          {/* Total a Ingresar */}
-          <div className="p-4 rounded-2xl border-2 bg-zinc-50 dark:bg-slate-900/70 border-zinc-200 dark:border-slate-800 flex items-center justify-between">
+          {/* Resumen de Total */}
+          <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-slate-900/70 border border-zinc-200 dark:border-slate-800 flex items-center justify-between gap-2">
             <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500 dark:text-slate-400 block">
+              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400 block">
                 {tw('totalToReceiveLabel')}
               </span>
-              {entryMode === 'packages' && (
-                <span className="text-xs font-bold text-zinc-600 dark:text-slate-300 tabular-nums">
-                  {packageCount} {pkgLabel.toLowerCase()} × {unitWeight} {activeUnit}
-                </span>
-              )}
+              <span className="text-xs font-bold text-zinc-600 dark:text-slate-300">
+                {entryMode === 'packages'
+                  ? `${packageCount || 0} ${pkgLabel.toLowerCase()} × ${unitWeight || 0} ${activeUnit}`
+                  : `${tw('directMode')} (${activeUnit})`}
+              </span>
             </div>
-            <span className="title-font text-2xl font-black tabular-nums text-zinc-900 dark:text-white">
-              {formatQty(totalQty, lang)} <span className="text-sm text-halliburton-red">{activeUnit}</span>
-            </span>
+            <div className="text-right">
+              <span className="text-2xl font-black text-zinc-900 dark:text-white tabular-nums">
+                {formatQty(totalQty, lang)}
+              </span>
+              <span className="text-sm font-black text-halliburton-red ml-1">{activeUnit}</span>
+            </div>
           </div>
 
           <div className="flex gap-2.5 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[46px] px-5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-black uppercase tracking-wider text-zinc-700 dark:text-slate-300"
+              className="min-h-[46px] px-5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 text-xs font-black uppercase tracking-wider text-zinc-700 dark:text-slate-300"
             >
               {tw('cancelBtn')}
             </button>
             <button
               type="submit"
-              disabled={busy || hasAmbiguity || totalQty <= 0}
-              className="flex-1 min-h-[46px] btn-primary rounded-2xl text-xs font-black uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 disabled:opacity-40"
+              disabled={busy || hasAmbiguity}
+              className="flex-1 min-h-[46px] btn-primary rounded-2xl text-xs font-black uppercase tracking-wider shadow-lg disabled:opacity-40 flex items-center justify-center gap-2"
             >
               <Icon name="check-circle" size={16} />
               <span>{busy ? tw('loadingLabel') : tw('confirmReceptionBtn')}</span>

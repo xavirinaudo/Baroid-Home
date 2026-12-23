@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import Icon from '../../Icon';
 import PalletCell from './PalletCell';
 import PrintSheetModal from './PrintSheetModal';
@@ -633,109 +634,103 @@ const WarehouseMapView = ({
         </div>
       </div>
 
-      {/* Banner Modo Copiar Activo (1 clic en celda libre para pegar) */}
-      {copiedPallet && canEdit && (
-        <div className="p-3 bg-blue-50 dark:bg-blue-950/50 border-2 border-blue-400 dark:border-blue-600 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-md">
-          <div className="flex items-center gap-3 text-xs">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <Icon name="copy" size={16} />
+      {/* Dock Flotante Inferior vía Portal (siempre fijo al viewport, cero salto visual) */}
+      {typeof document !== 'undefined' && (copiedPallet && canEdit ? (
+        createPortal(
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-max max-w-[95vw] px-4 py-3 bg-blue-950/95 text-white border-2 border-blue-400 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center gap-2.5 text-xs">
+              <div className="w-7 h-7 rounded-xl bg-blue-500 text-white flex items-center justify-center shrink-0">
+                <Icon name="copy" size={14} />
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-black text-blue-300 uppercase tracking-wider">
+                  {lang === 'es' ? 'Pegar:' : 'Paste:'}
+                </span>
+                <span className="font-black text-white">{copiedPallet.product_name}</span>
+                <span className="font-mono font-black text-amber-300">L: {copiedPallet.lot_number}</span>
+                <span className="font-mono text-blue-100">
+                  ({formatQty(copiedPallet.qty, lang)} {copiedPallet.unit})
+                </span>
+                <span className="text-blue-200/80 hidden md:inline">
+                  &bull; {lang === 'es' ? 'Clic en celda libre para pegar' : 'Click any free slot to paste'}
+                </span>
+              </div>
             </div>
-            <div>
-              <span className="font-black text-blue-700 dark:text-blue-300 uppercase tracking-wider">
-                {lang === 'es' ? 'Modo Copiar Activo:' : 'Copy Mode Active:'}
-              </span>
-              <span className="font-black text-zinc-900 dark:text-white ml-2">{copiedPallet.product_name}</span>
-              <span className="mx-1.5 text-zinc-400">&bull;</span>
-              <span className="font-mono font-black text-amber-600 dark:text-amber-400">L: {copiedPallet.lot_number}</span>
-              <span className="ml-1.5 font-mono font-bold text-zinc-600 dark:text-slate-300">
-                ({formatQty(copiedPallet.qty, lang)} {copiedPallet.unit})
-              </span>
-              <span className="text-zinc-500 dark:text-slate-400 ml-2 italic">
-                {lang === 'es' ? 'Hacé clic en cualquier celda libre para pegar (Esc para salir).' : 'Click any free slot to paste (Esc to exit).'}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setCopiedPallet(null)}
-            className="px-3.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white rounded-xl text-xs font-black uppercase tracking-wider"
-          >
-            {tw('cancelBtn')} (Esc)
-          </button>
-        </div>
-      )}
-
-      {/* Selected Pallet Contextual Action Bar */}
-      {selectedPallet && (
-        <div className="p-3 rounded-2xl bg-zinc-900 text-white flex flex-wrap items-center justify-between gap-2 shadow-lg border border-sky-500/40">
-          <div className="text-xs font-bold flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-sky-500 text-slate-950 font-mono font-black">
-              {selectedPallet.col_label}{selectedPallet.row_label}
-            </span>
-            <span className="font-black">{selectedPallet.product_name}</span>
-            <span className="font-mono text-amber-300">L: {selectedPallet.lot_number}</span>
-            <span className="font-mono">
-              ({formatQty(selectedPallet.qty, lang)} {selectedPallet.unit})
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => onOpenPalletAction(selectedPallet)}
-                className="px-3 py-1.5 rounded-xl bg-halliburton-red hover:bg-red-700 text-white text-xs font-black uppercase"
-              >
-                {lang === 'es' ? 'Consumir / Editar' : 'Consume / Edit'}
-              </button>
-            )}
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => handleCopyPallet(selectedPallet)}
-                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black uppercase flex items-center gap-1"
-              >
-                <Icon name="copy" size={12} />
-                <span>{lang === 'es' ? 'Copiar' : 'Copy'}</span>
-              </button>
-            )}
-            {canEdit && onOpenTransfer && (
-              <button
-                type="button"
-                onClick={() => onOpenTransfer(selectedPallet)}
-                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase"
-              >
-                {tw('transferBtn')}
-              </button>
-            )}
-            {canEdit && onQuickDepletePallet && (
-              <button
-                type="button"
-                onClick={() => handleQuickDeletePallet(selectedPallet)}
-                className="px-3 py-1.5 rounded-xl bg-red-900/80 hover:bg-red-700 text-white text-xs font-black uppercase flex items-center gap-1"
-              >
-                <Icon name="trash-2" size={12} />
-                <span>{lang === 'es' ? 'Vaciar' : 'Empty'}</span>
-              </button>
-            )}
-            {onJumpToLotTrace && (
-              <button
-                type="button"
-                onClick={() => onJumpToLotTrace(selectedPallet.lot_number)}
-                className="px-3 py-1.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-white text-xs font-black uppercase"
-              >
-                {tw('tabLotTrace')}
-              </button>
-            )}
             <button
               type="button"
-              onClick={() => setSelectedPalletId(null)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white"
+              onClick={() => setCopiedPallet(null)}
+              className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-black uppercase tracking-wider"
             >
-              <Icon name="x" size={14} />
+              {tw('cancelBtn')} (Esc)
             </button>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )
+      ) : selectedPallet ? (
+        createPortal(
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-max max-w-[95vw] px-4 py-2.5 rounded-2xl bg-zinc-900/95 text-white flex flex-wrap items-center justify-between gap-3 shadow-2xl border border-zinc-700/80 backdrop-blur-md">
+            <div className="text-xs font-bold flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-md bg-sky-500 text-slate-950 font-mono font-black">
+                {selectedPallet.col_label}{selectedPallet.row_label}
+              </span>
+              <span className="font-black">{selectedPallet.product_name}</span>
+              <span className="font-mono text-amber-300">L: {selectedPallet.lot_number}</span>
+              <span className="font-mono text-zinc-300">
+                ({formatQty(selectedPallet.qty, lang)} {selectedPallet.unit})
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPalletAction(selectedPallet)}
+                  className="px-3 py-1.5 rounded-xl bg-halliburton-red hover:bg-red-700 text-white text-xs font-black uppercase"
+                >
+                  {lang === 'es' ? 'Editar / Stock' : 'Edit / Stock'}
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyPallet(selectedPallet)}
+                  className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black uppercase flex items-center gap-1"
+                >
+                  <Icon name="copy" size={12} />
+                  <span>{lang === 'es' ? 'Copiar' : 'Copy'}</span>
+                </button>
+              )}
+              {canEdit && onQuickDepletePallet && (
+                <button
+                  type="button"
+                  onClick={() => handleQuickDeletePallet(selectedPallet)}
+                  className="px-3 py-1.5 rounded-xl bg-red-900/80 hover:bg-red-700 text-white text-xs font-black uppercase flex items-center gap-1"
+                >
+                  <Icon name="trash-2" size={12} />
+                  <span>{lang === 'es' ? 'Vaciar' : 'Empty'}</span>
+                </button>
+              )}
+              {onJumpToLotTrace && (
+                <button
+                  type="button"
+                  onClick={() => onJumpToLotTrace(selectedPallet.lot_number)}
+                  className="px-3 py-1.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-white text-xs font-black uppercase"
+                >
+                  {tw('tabLotTrace')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedPalletId(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white"
+                title="Esc"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          </div>,
+          document.body
+        )
+      ) : null)}
 
       {/* Full-Width Warehouse Canvas (100% width for maximum visibility) */}
       <div className="space-y-4 w-full">
