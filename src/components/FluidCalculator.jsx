@@ -1199,23 +1199,23 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
     const conf = parseFloat(cf);
 
     if (isNaN(vol1) || isNaN(con1) || isNaN(con2) || isNaN(conf)) {
-      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: 'Ingrese valores numéricos válidos.' };
+      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: lang === 'en' ? 'Enter valid numerical values.' : 'Ingrese valores numéricos válidos.' };
     }
     if (vol1 < 0 || con1 < 0 || con2 < 0 || conf < 0) {
-      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: 'Los valores no pueden ser negativos.' };
+      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: lang === 'en' ? 'Values cannot be negative.' : 'Los valores no pueden ser negativos.' };
     }
     if (con1 <= con2) {
-      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: 'La concentración del diluyente (C2) debe ser menor a la del lodo actual (C1).' };
+      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: lang === 'en' ? 'Diluent LGS (C2) must be lower than current mud LGS (C1).' : 'La concentración del diluyente (C2) debe ser menor a la del fluido actual (C1).' };
     }
     if (conf <= con2) {
-      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: 'La concentración objetivo (Cf) no puede ser menor o igual a la del diluyente (C2).' };
+      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: lang === 'en' ? 'Target LGS (Cf) must be greater than diluent LGS (C2).' : 'La concentración objetivo (Cf) no puede ser menor o igual a la del diluyente (C2).' };
     }
     if (conf >= con1) {
-      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: 'La concentración objetivo (Cf) debe ser menor a la del lodo actual (C1).' };
+      return { v2: 0, vf: 0, factor: 0, invalid: true, msg: lang === 'en' ? 'Target LGS (Cf) must be lower than current mud LGS (C1).' : 'La concentración objetivo (Cf) debe ser menor a la del fluido actual (C1).' };
     }
 
     const denominator = conf - con2;
-    if (denominator <= 0) return { v2: 0, vf: 0, factor: 0, invalid: true, msg: 'La concentración objetivo (Cf) debe superar la del diluyente (C2).' };
+    if (denominator <= 0) return { v2: 0, vf: 0, factor: 0, invalid: true, msg: lang === 'en' ? 'Target LGS (Cf) must exceed diluent LGS (C2).' : 'La concentración objetivo (Cf) debe superar la del diluyente (C2).' };
 
     const factor = (con1 - conf) / denominator;
     const v2 = vol1 * factor;
@@ -1646,16 +1646,16 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
       const fmtInt = (v) => (v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)) ? String(Math.round(Number(v))) : '-');
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
       if (rheoInputMode === 'readings') {
-        lines.push(`• Lecturas Fann: 600=${fmtInt(rheoReadings.theta600)} | 300=${fmtInt(rheoReadings.theta300)} | 200=${fmtInt(rheoReadings.theta200)} | 100=${fmtInt(rheoReadings.theta100)} | 6=${fmtInt(rheoReadings.theta6)} | 3=${fmtInt(rheoReadings.theta3)}`);
+        lines.push(`• ${isEs ? 'Lecturas Fann' : 'Fann Readings'}: 600=${fmtInt(rheoReadings.theta600)} | 300=${fmtInt(rheoReadings.theta300)} | 200=${fmtInt(rheoReadings.theta200)} | 100=${fmtInt(rheoReadings.theta100)} | 6=${fmtInt(rheoReadings.theta6)} | 3=${fmtInt(rheoReadings.theta3)}`);
       } else {
-        lines.push(`• VP: ${fmtInt(rheo.vp)} cP | YP: ${fmtInt(rheo.yp)} lb/100ft² | τ₀: ${fmtInt(rheo.tau0)} lb/100ft²`);
+        lines.push(`• ${isEs ? 'VP' : 'PV'}: ${fmtInt(rheo.vp)} cP | YP: ${fmtInt(rheo.yp)} lb/100ft² | τ₀: ${fmtInt(rheo.tau0)} lb/100ft²`);
       }
       lines.push(isEs ? '*Resultados:*' : '*Results:*');
-      lines.push(`• VP: ${Math.round(r.vp)} cP | YP: ${Math.round(r.yp)} lb/100ft² | τ₀: ${Math.round(r.adjustedTau0)} lb/100ft²`);
+      lines.push(`• ${isEs ? 'VP' : 'PV'}: ${Math.round(r.vp)} cP | YP: ${Math.round(r.yp)} lb/100ft² | τ₀: ${Math.round(r.adjustedTau0)} lb/100ft²`);
       lines.push(`• Herschel-Bulkley: n = ${r.n.toFixed(3)} | K = ${r.k.toFixed(3)}`);
       if (Array.isArray(r.data) && r.data.length > 0) {
         const hbLine = r.data.map((pt) => `${pt.rpm}:${Math.round(pt.thetaHB)}`).join(' | ');
-        lines.push(`• Perfil HB (RPM:θ): ${hbLine}`);
+        lines.push(`• ${isEs ? 'Perfil HB (RPM:θ)' : 'H-B Profile (RPM:θ)'}: ${hbLine}`);
       }
     } else if (activeSubTab === 'barite') {
       const tons = parseFloat(getBariteTons()) || 0;
@@ -1666,98 +1666,98 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
       const volAdded = tons > 0 ? (tons / sgB) * (bariteUnits.vol === 'bbl' ? 6.2898 : 1) : 0;
       const volFin = volIn + volAdded;
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• Vol. inicial: ${barite.vol || 0} ${vU}`);
-      lines.push(`• Densidad: ${barite.d1 || 0} → ${barite.d2 || 0} ${dU} (SG Barita: ${sgB})`);
+      lines.push(`• ${isEs ? 'Vol. inicial' : 'Initial Vol'}: ${barite.vol || 0} ${vU}`);
+      lines.push(`• ${isEs ? 'Densidad' : 'Mud Weight'}: ${barite.d1 || 0} → ${barite.d2 || 0} ${dU} (${isEs ? 'SG Barita' : 'Barite SG'}: ${sgB})`);
       lines.push(isEs ? '*Resultados:*' : '*Results:*');
-      lines.push(`• Barita requerida: ${tons.toFixed(2)} TN (${Math.round(tons * 1000).toLocaleString('es-AR')} kg)`);
-      lines.push(`• Bolsones (1,5 TN): ${Math.ceil(tons / 1.5)} | Inc. Vol: +${volAdded.toFixed(2)} ${vU}`);
-      lines.push(`• Volumen final: ${volFin.toFixed(2)} ${vU}`);
+      lines.push(`• ${isEs ? 'Barita requerida' : 'Barite Required'}: ${tons.toFixed(2)} ${isEs ? 'TN' : 'MT'} (${Math.round(tons * 1000).toLocaleString(isEs ? 'es-AR' : 'en-US')} kg)`);
+      lines.push(`• ${isEs ? 'Bolsones (1,5 TN)' : 'Big Bags (1.5 MT)'}: ${Math.ceil(tons / 1.5)} | ${isEs ? 'Inc. Vol' : 'Vol Gain'}: +${volAdded.toFixed(2)} ${vU}`);
+      lines.push(`• ${isEs ? 'Volumen final' : 'Final Volume'}: ${volFin.toFixed(2)} ${vU}`);
     } else if (activeSubTab === 'mixing') {
       const r = getMixingResult();
       const vU = mixUnits.vol === 'm3' ? 'm³' : 'bbl';
       const dU = mixUnits.dens === 'gL' ? 'g/L' : 'ppg';
-      lines.push(isEs ? '*Fluidos a mezclar:*' : '*Fluids mixed:*');
+      lines.push(isEs ? '*Fluidos a mezclar:*' : '*Fluids to Blend:*');
       mix.forEach((f, idx) => {
         if (f.vol || f.dens) {
-          lines.push(`• Fluido ${idx + 1}: ${f.vol || 0} ${vU} @ ${f.dens || 0} ${dU}`);
+          lines.push(`• ${isEs ? 'Fluido' : 'Fluid'} ${idx + 1}: ${f.vol || 0} ${vU} @ ${f.dens || 0} ${dU}`);
         }
       });
       lines.push(isEs ? '*Resultados:*' : '*Results:*');
-      lines.push(`• Volumen mezcla: ${r.vol} ${vU}`);
-      lines.push(`• Densidad resultante: ${r.dens} ${dU}`);
+      lines.push(`• ${isEs ? 'Volumen mezcla' : 'Blended Volume'}: ${r.vol} ${vU}`);
+      lines.push(`• ${isEs ? 'Densidad resultante' : 'Blended Mud Weight'}: ${r.dens} ${dU}`);
       const dTons = parseFloat(getMixDensificationTons()) || 0;
       if (mixTargetDens && dTons > 0) {
-        lines.push(`• Densificar a ${mixTargetDens} ${dU}: ${dTons.toFixed(2)} TN barita (Vol. final: ${getMixDensificationVolFinal()} ${vU})`);
+        lines.push(`• ${isEs ? `Densificar a ${mixTargetDens} ${dU}: ${dTons.toFixed(2)} TN barita (Vol. final: ${getMixDensificationVolFinal()} ${vU})` : `Weight-up to ${mixTargetDens} ${dU}: ${dTons.toFixed(2)} MT barite (Final Vol: ${getMixDensificationVolFinal()} ${vU})`}`);
       }
     } else if (activeSubTab === 'lgs_retort') {
       const r = lgsRetortResult;
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• Densidad: ${lgsRetort.mudWeight} ${dUnit} | Retorta: Agua ${lgsRetort.vWater}% / Aceite ${lgsRetort.vOil}%`);
-      lines.push(`• Titulación: AgNO₃ ${lgsRetort.mlAgNo3} mL (N=${lgsRetort.normality}) | EDTA ${lgsRetort.mlEdta} mL`);
+      lines.push(`• ${isEs ? 'Densidad' : 'Mud Weight'}: ${lgsRetort.mudWeight} ${dUnit} | ${isEs ? `Retorta: Agua ${lgsRetort.vWater}% / Aceite ${lgsRetort.vOil}%` : `Retort: Water ${lgsRetort.vWater}% / Oil ${lgsRetort.vOil}%`}`);
+      lines.push(`• ${isEs ? 'Titulación' : 'Titration'}: AgNO₃ ${lgsRetort.mlAgNo3} mL (N=${lgsRetort.normality}) | EDTA ${lgsRetort.mlEdta} mL`);
       if (r && !r.invalid) {
         lines.push(isEs ? '*Resultados:*' : '*Results:*');
         lines.push(`• OWR: ${r.owr}`);
-        lines.push(`• WPS: ${Math.round(r.wps || 0).toLocaleString('es-AR')} ppm | Cl⁻: ${Math.round(r.c_Cl_df || 0).toLocaleString('es-AR')} mg/L | CaCl₂: ${Math.round(r.c_CaCl2_df || 0).toLocaleString('es-AR')} mg/L`);
-        lines.push(`• LGS: ${(r.pctLgs || 0).toFixed(2)}% | Barita (HGS): ${(r.pctBarite || 0).toFixed(2)}% | ASG: ${(r.asg || 0).toFixed(2)}`);
+        lines.push(`• WPS: ${Math.round(r.wps || 0).toLocaleString(isEs ? 'es-AR' : 'en-US')} ppm | Cl⁻: ${Math.round(r.c_Cl_df || 0).toLocaleString(isEs ? 'es-AR' : 'en-US')} mg/L | CaCl₂: ${Math.round(r.c_CaCl2_df || 0).toLocaleString(isEs ? 'es-AR' : 'en-US')} mg/L`);
+        lines.push(`• LGS: ${(r.pctLgs || 0).toFixed(2)}% | ${isEs ? 'Barita' : 'Barite'} (HGS): ${(r.pctBarite || 0).toFixed(2)}% | ASG: ${(r.asg || 0).toFixed(2)}`);
       }
     } else if (activeSubTab === 'wps_adjust') {
       const r = getWpsAdjustResult();
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• Vol. sistema: ${wpsAdj.systemVol || 0} ${vUnit} | Dens: ${wpsAdj.mudWeight || 0} ${dUnit}`);
-      lines.push(`• WPS: ${wpsAdj.currentWps || 0} → ${wpsAdj.desiredWps || 0} ppm (Agua ${wpsAdj.retortWater || 0}% / Aceite ${wpsAdj.retortOil || 0}%)`);
+      lines.push(`• ${isEs ? 'Vol. sistema' : 'System Vol'}: ${wpsAdj.systemVol || 0} ${vUnit} | MW: ${wpsAdj.mudWeight || 0} ${dUnit}`);
+      lines.push(`• WPS: ${wpsAdj.currentWps || 0} → ${wpsAdj.desiredWps || 0} ppm (${isEs ? `Agua ${wpsAdj.retortWater || 0}% / Aceite ${wpsAdj.retortOil || 0}%` : `Water ${wpsAdj.retortWater || 0}% / Oil ${wpsAdj.retortOil || 0}%`})`);
       if (r && !r.invalid) {
         lines.push(isEs ? '*Resultados:*' : '*Results:*');
-        if (r.saltToAdd > 0) lines.push(`• CaCl₂: ${r.saltToAdd.toFixed(1)} ${unitMode === 'metric' ? 'kg' : 'lb'} (${Math.ceil(r.sacksSalt || 0)} bolsas)`);
-        if (r.waterToAdd > 0) lines.push(`• Agua: ${r.waterToAdd.toFixed(2)} ${vUnit}`);
-        if (r.oilToAdd > 0) lines.push(`• Aceite base: ${r.oilToAdd.toFixed(2)} ${vUnit}`);
-        if (r.bariteToAdd > 0) lines.push(`• Barita: ${r.bariteToAdd.toFixed(1)} ${unitMode === 'metric' ? 'kg' : 'lb'} (${Math.ceil(r.sacksBarite || 0)} bolsas)`);
+        if (r.saltToAdd > 0) lines.push(`• CaCl₂: ${r.saltToAdd.toFixed(1)} ${unitMode === 'metric' ? 'kg' : 'lb'} (${Math.ceil(r.sacksSalt || 0)} ${isEs ? 'bolsas' : 'sacks'})`);
+        if (r.waterToAdd > 0) lines.push(`• ${isEs ? 'Agua' : 'Fresh Water'}: ${r.waterToAdd.toFixed(2)} ${vUnit}`);
+        if (r.oilToAdd > 0) lines.push(`• ${isEs ? 'Aceite base' : 'Base Oil'}: ${r.oilToAdd.toFixed(2)} ${vUnit}`);
+        if (r.bariteToAdd > 0) lines.push(`• ${isEs ? 'Barita' : 'Barite'}: ${r.bariteToAdd.toFixed(1)} ${unitMode === 'metric' ? 'kg' : 'lb'} (${Math.ceil(r.sacksBarite || 0)} ${isEs ? 'bolsas' : 'sacks'})`);
       }
     } else if (activeSubTab === 'owr') {
       const r = getOWRResult();
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• Retorta: Aceite ${owr.vOil || 0}% / Agua ${owr.vWater || 0}% | Vol: ${owr.volCondition || 0} ${vUnit}`);
-      lines.push(`• OWR Objetivo: ${owr.targetRatio}/${100 - Number(owr.targetRatio || 80)}`);
+      lines.push(`• ${isEs ? `Retorta: Aceite ${owr.vOil || 0}% / Agua ${owr.vWater || 0}%` : `Retort: Oil ${owr.vOil || 0}% / Water ${owr.vWater || 0}%`} | Vol: ${owr.volCondition || 0} ${vUnit}`);
+      lines.push(`• ${isEs ? 'OWR Objetivo' : 'Target OWR'}: ${owr.targetRatio}/${100 - Number(owr.targetRatio || 80)}`);
       lines.push(isEs ? '*Resultados:*' : '*Results:*');
-      lines.push(`• OWR Actual: ${r.current} | Sólidos: ${r.solids}%`);
-      if (parseFloat(r.addOil) > 0) lines.push(`• Agregar Aceite: ${r.addOil} ${vUnit}`);
-      if (parseFloat(r.addWater) > 0) lines.push(`• Agregar Agua: ${r.addWater} ${vUnit}`);
-      if (parseFloat(r.finalVol) > 0) lines.push(`• Volumen Final: ${r.finalVol} ${vUnit}`);
+      lines.push(`• ${isEs ? 'OWR Actual' : 'Current OWR'}: ${r.current} | ${isEs ? 'Sólidos' : 'Solids'}: ${r.solids}%`);
+      if (parseFloat(r.addOil) > 0) lines.push(`• ${isEs ? 'Agregar Aceite' : 'Add Base Oil'}: ${r.addOil} ${vUnit}`);
+      if (parseFloat(r.addWater) > 0) lines.push(`• ${isEs ? 'Agregar Agua' : 'Add Water'}: ${r.addWater} ${vUnit}`);
+      if (parseFloat(r.finalVol) > 0) lines.push(`• ${isEs ? 'Volumen Final' : 'Final Volume'}: ${r.finalVol} ${vUnit}`);
     } else if (activeSubTab === 'lgs') {
       const r = getLGSResult();
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• V1: ${lgs.v1 || 0} ${vUnit} | LGS Actual (C1): ${lgs.c1 || 0}% | Diluyente (C2): ${lgs.c2 || 0}% | Objetivo (Cf): ${lgs.cf || 0}%`);
+      lines.push(`• V1: ${lgs.v1 || 0} ${vUnit} | ${isEs ? 'LGS Actual' : 'Current LGS'} (C1): ${lgs.c1 || 0}% | ${isEs ? 'Diluyente' : 'Diluent'} (C2): ${lgs.c2 || 0}% | ${isEs ? 'Objetivo' : 'Target'} (Cf): ${lgs.cf || 0}%`);
       if (r && !r.invalid) {
         lines.push(isEs ? '*Resultados:*' : '*Results:*');
-        lines.push(`• Factor dilución: ${r.factor}`);
-        lines.push(`• Vol. diluyente (V2): ${r.v2} ${vUnit}`);
-        lines.push(`• Volumen Final (Vf): ${r.vf} ${vUnit}`);
+        lines.push(`• ${isEs ? 'Factor dilución' : 'Dilution Factor'}: ${r.factor}`);
+        lines.push(`• ${isEs ? 'Vol. diluyente' : 'Diluent Volume'} (V2): ${r.v2} ${vUnit}`);
+        lines.push(`• ${isEs ? 'Volumen Final' : 'Final Volume'} (Vf): ${r.vf} ${vUnit}`);
       }
     } else if (activeSubTab === 'slug') {
       const r = getSlugResult();
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• Long. seca: ${slug.lengthSeca || 0} ${lenUnit} | ID Sondeo: ${slug.idDP || 0}"`);
-      lines.push(`• Dens. Fluido: ${slug.densMud || 0} ${dUnit} | Dens. Píldora: ${slug.densSlug || 0} ${dUnit}`);
+      lines.push(`• ${isEs ? 'Long. seca' : 'Dry Pipe'}: ${slug.lengthSeca || 0} ${lenUnit} | ${isEs ? 'ID Sondeo' : 'Drillpipe ID'}: ${slug.idDP || 0} in`);
+      lines.push(`• ${isEs ? 'Dens. Fluido' : 'Mud Weight'}: ${slug.densMud || 0} ${dUnit} | ${isEs ? 'Dens. Píldora' : 'Slug Weight'}: ${slug.densSlug || 0} ${dUnit}`);
       lines.push(isEs ? '*Resultados:*' : '*Results:*');
-      lines.push(`• Vol. mínimo req: ${r.volReq} ${vUnit} | Vol. a preparar: ${r.volFinal} ${vUnit}`);
-      lines.push(`• Fluido base inicial: ${r.volInitial} ${vUnit} | Barita: ${r.tons} TN`);
+      lines.push(`• ${isEs ? 'Vol. mínimo req' : 'Min. Required Vol'}: ${r.volReq} ${vUnit} | ${isEs ? 'Vol. a preparar' : 'Volume to Mix'}: ${r.volFinal} ${vUnit}`);
+      lines.push(`• ${isEs ? 'Fluido base inicial' : 'Base Fluid Needed'}: ${r.volInitial} ${vUnit} | ${isEs ? 'Barita' : 'Barite'}: ${r.tons} ${isEs ? 'TN' : 'MT'}`);
     } else if (activeSubTab === 'fit') {
       const r = getFITResult();
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• TVD Zapato: ${fit.shoeTVD || 0} ${lenUnit} | Dens. Actual: ${fit.currentMW || 0} ${dUnit} | EMW Objetivo: ${fit.targetEMW || 0} ${dUnit}`);
+      lines.push(`• ${isEs ? 'TVD Zapato' : 'Shoe TVD'}: ${fit.shoeTVD || 0} ${lenUnit} | ${isEs ? 'Dens. Actual' : 'Current MW'}: ${fit.currentMW || 0} ${dUnit} | ${isEs ? 'EMW Objetivo' : 'Target EMW'}: ${fit.targetEMW || 0} ${dUnit}`);
       lines.push(isEs ? '*Resultados:*' : '*Results:*');
-      lines.push(`• Presión en superficie: ${r.surface} ${pUnit} (${r.surfacePSI} psi)`);
-      lines.push(`• Hidrostática: ${r.hydrostatic} ${pUnit} | Total fondo: ${r.total} ${pUnit}`);
+      lines.push(`• ${isEs ? 'Presión en superficie' : 'Surface Pressure'}: ${r.surface} ${pUnit} (${r.surfacePSI} psi)`);
+      lines.push(`• ${isEs ? 'Hidrostática' : 'Hydrostatic'}: ${r.hydrostatic} ${pUnit} | ${isEs ? 'Total fondo' : 'Total Bottomhole'}: ${r.total} ${pUnit}`);
     } else if (activeSubTab === 'eng') {
       const hydroPsi = parseFloat(getHydrostatic()) || 0;
       const hydroKg = psiToKgCm2(hydroPsi);
       lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
-      lines.push(`• Densidad: ${eng.dens || 0} ${dUnit} | Profundidad: ${eng.depth || 0} ${lenUnit}${eng.diam ? ` | Diámetro: ${eng.diam}"` : ''}`);
+      lines.push(`• ${isEs ? 'Densidad' : 'Mud Weight'}: ${eng.dens || 0} ${dUnit} | ${isEs ? 'Profundidad' : 'Depth'}: ${eng.depth || 0} ${lenUnit}${eng.diam ? ` | ${isEs ? 'Diámetro' : 'Diameter'}: ${eng.diam} in` : ''}`);
       lines.push(isEs ? '*Resultados:*' : '*Results:*');
-      lines.push(`• Presión Hidrostática: ${hydroPsi.toFixed(1)} psi (${hydroKg.toFixed(1)} kg/cm²)`);
+      lines.push(`• ${isEs ? 'Presión Hidrostática' : 'Hydrostatic Pressure'}: ${hydroPsi.toFixed(1)} psi (${hydroKg.toFixed(1)} kg/cm²)`);
       if (eng.diam && parseFloat(eng.diam) > 0) {
         const capBbl = (parseFloat(eng.diam) ** 2) / 1029.4;
         const capL = capBbl * 521.61;
-        lines.push(`• Capacidad: ${capL.toFixed(2)} L/m (${capBbl.toFixed(4)} bbl/ft)`);
+        lines.push(`• ${isEs ? 'Capacidad' : 'Capacity'}: ${capL.toFixed(2)} L/m (${capBbl.toFixed(4)} bbl/ft)`);
       }
     } else if (activeSubTab === 'pfmf') {
       const r = getPfMfResult();
@@ -1767,14 +1767,14 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
       if (r && !r.invalid) {
         lines.push(isEs ? '*Resultados:*' : '*Results:*');
         lines.push(`• OH⁻: ${r.oh} mg/L | CO₃²⁻: ${r.co3} mg/L | HCO₃⁻: ${r.hco3} mg/L`);
-        lines.push(`• Tratamientos (${cU}): Cal=${r.lime} | Soda Ash=${r.sodaAsh} | Bicarb=${r.sodiumBicarb}`);
+        lines.push(`• ${isEs ? 'Tratamientos' : 'Treatments'} (${cU}): ${isEs ? 'Cal' : 'Lime'}=${r.lime} | Soda Ash=${r.sodaAsh} | ${isEs ? 'Bicarb' : 'NaHCO₃'}=${r.sodiumBicarb}`);
       }
     } else if (activeSubTab === 'conv') {
-      lines.push(`• Densidad: ${conv.density.ppg} ppg = ${conv.density.sg} SG = ${conv.density.gl} g/L`);
-      lines.push(`• Volumen: ${conv.volume.bbl} bbl = ${conv.volume.m3} m³ = ${conv.volume.L} L`);
-      lines.push(`• Masa: ${conv.mass.kg} kg = ${conv.mass.tn} TN = ${conv.mass.lb} lb`);
-      lines.push(`• Presión: ${conv.pressure.psi} psi = ${conv.pressure.kgcm2} kg/cm² = ${conv.pressure.bar} bar`);
-      lines.push(`• Caudal: ${conv.flow.gpm} gpm = ${conv.flow.lmin} L/min`);
+      lines.push(`• ${isEs ? 'Densidad' : 'Density'}: ${conv.density.ppg} ppg = ${conv.density.sg} SG = ${conv.density.gl} g/L`);
+      lines.push(`• ${isEs ? 'Volumen' : 'Volume'}: ${conv.volume.bbl} bbl = ${conv.volume.m3} m³ = ${conv.volume.L} L`);
+      lines.push(`• ${isEs ? 'Masa' : 'Mass'}: ${conv.mass.kg} kg = ${conv.mass.tn} ${isEs ? 'TN' : 'MT'} = ${conv.mass.lb} lb`);
+      lines.push(`• ${isEs ? 'Presión' : 'Pressure'}: ${conv.pressure.psi} psi = ${conv.pressure.kgcm2} kg/cm² = ${conv.pressure.bar} bar`);
+      lines.push(`• ${isEs ? 'Caudal' : 'Flow Rate'}: ${conv.flow.gpm} gpm = ${conv.flow.lmin} L/min`);
     }
 
     if (navigator.clipboard) {
@@ -2821,7 +2821,9 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                   </div>
                   {wpsAdj.maintainOwr && (
                     <div className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
-                      <span className="text-[11px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">{t.wpsAdjustTargetOwr} (% Aceite)</span>
+                      <span className="text-[11px] font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+                        {t.wpsAdjustTargetOwr} ({lang === 'en' ? '% Oil' : '% Aceite'})
+                      </span>
                       <div className="flex items-center gap-3">
                         <input
                           type="number"
@@ -3061,16 +3063,25 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                   onClick={() => {
                     const res = getWpsAdjustResult();
                     if (res.invalid) return;
+                    const isEn = lang === 'en';
+                    const vUnit = unitMode === 'field' ? 'bbl' : 'm³';
+                    const mUnit = unitMode === 'field' ? 'lb' : 'kg';
                     let reportText = "";
                     if (res.treatmentType === 'increase') {
-                      reportText = `TRATAMIENTO WPS (AUMENTO):\n- Vol. Sistema: ${wpsAdj.systemVol} ${unitMode === 'field' ? 'bbl' : 'm³'}\n- Salinidad: ${wpsAdj.currentWps} -> ${wpsAdj.desiredWps} ppm\n- Cloruro de Calcio comercial a agregar: ${res.saltToAdd.toFixed(1)} ${unitMode === 'field' ? 'lb' : 'kg'} (${res.sacksSalt.toFixed(1)} sacos de ${wpsAdj.sackWeightSalt} ${unitMode === 'field' ? 'lb' : 'kg'})`;
+                      reportText = isEn
+                        ? `WPS TREATMENT (SALINITY INCREASE):\n- System Volume: ${wpsAdj.systemVol} ${vUnit}\n- Salinity: ${wpsAdj.currentWps} -> ${wpsAdj.desiredWps} ppm\n- Commercial CaCl2 to Add: ${res.saltToAdd.toFixed(1)} ${mUnit} (${res.sacksSalt.toFixed(1)} sacks of ${wpsAdj.sackWeightSalt} ${mUnit})`
+                        : `TRATAMIENTO WPS (AUMENTO):\n- Vol. Sistema: ${wpsAdj.systemVol} ${vUnit}\n- Salinidad: ${wpsAdj.currentWps} -> ${wpsAdj.desiredWps} ppm\n- Cloruro de Calcio comercial a agregar: ${res.saltToAdd.toFixed(1)} ${mUnit} (${res.sacksSalt.toFixed(1)} sacos de ${wpsAdj.sackWeightSalt} ${mUnit})`;
                     } else if (res.treatmentType === 'decrease') {
-                      const bariteStr = unitMode === 'field' 
-                        ? `${res.bariteToAdd.toFixed(1)} lb (${res.sacksBarite.toFixed(1)} sacos de ${wpsAdj.sackWeightBarite} lb)`
-                        : `${res.bariteToAdd.toFixed(0)} kg (${(res.bariteToAdd / 1000).toFixed(2)} Tons)`;
-                      reportText = `TRATAMIENTO WPS (DILUCIÓN):\n- Vol. Sistema: ${wpsAdj.systemVol} ${unitMode === 'field' ? 'bbl' : 'm³'}\n- Salinidad: ${wpsAdj.currentWps} -> ${wpsAdj.desiredWps} ppm\n- Agua a agregar: ${res.waterToAdd.toFixed(1)} ${unitMode === 'field' ? 'bbl' : 'm³'}\n- Gasoil a agregar: ${res.oilToAdd.toFixed(1)} ${unitMode === 'field' ? 'bbl' : 'm³'}\n- Barita a agregar: ${bariteStr}`;
+                      const bariteStr = unitMode === 'field'
+                        ? `${res.bariteToAdd.toFixed(1)} lb (${res.sacksBarite.toFixed(1)} ${isEn ? 'sacks of' : 'sacos de'} ${wpsAdj.sackWeightBarite} lb)`
+                        : `${res.bariteToAdd.toFixed(0)} kg (${(res.bariteToAdd / 1000).toFixed(2)} ${isEn ? 'MT' : 'Tons'})`;
+                      reportText = isEn
+                        ? `WPS TREATMENT (DILUTION):\n- System Volume: ${wpsAdj.systemVol} ${vUnit}\n- Salinity: ${wpsAdj.currentWps} -> ${wpsAdj.desiredWps} ppm\n- Fresh Water to Add: ${res.waterToAdd.toFixed(1)} ${vUnit}\n- Base Oil to Add: ${res.oilToAdd.toFixed(1)} ${vUnit}\n- Barite to Add: ${bariteStr}`
+                        : `TRATAMIENTO WPS (DILUCIÓN):\n- Vol. Sistema: ${wpsAdj.systemVol} ${vUnit}\n- Salinidad: ${wpsAdj.currentWps} -> ${wpsAdj.desiredWps} ppm\n- Agua a agregar: ${res.waterToAdd.toFixed(1)} ${vUnit}\n- Gasoil a agregar: ${res.oilToAdd.toFixed(1)} ${vUnit}\n- Barita a agregar: ${bariteStr}`;
                     } else {
-                      reportText = `TRATAMIENTO WPS: No se requiere tratamiento. La salinidad está en el objetivo.`;
+                      reportText = isEn
+                        ? `WPS TREATMENT: No treatment required. Salinity is on target.`
+                        : `TRATAMIENTO WPS: No se requiere tratamiento. La salinidad está en el objetivo.`;
                     }
                     copyToClipboard(reportText);
                   }}
@@ -3192,7 +3203,11 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
               <div className="flex justify-between items-start mb-8">
                 <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-500 block">{lang === 'es' ? 'Reporte para Supervisión' : 'Supervision Report'}</span>
                 <button
-                  onClick={() => copyToClipboard(`REPORTE PRUEBA FIT:\n- EMW Objetivo: ${fit.targetEMW} ${unitMode === 'field' ? 'ppg' : 'g/L'}\n- Dens. Actual: ${fit.currentMW} ${unitMode === 'field' ? 'ppg' : 'g/L'}\n- TVD Zapata: ${fit.shoeTVD} ${unitMode === 'field' ? 'ft' : 'm'}\n- PRESIÓN SUPERFICIE: ${unitMode === 'field' ? getFITResult().surfacePSI + ' PSI' : getFITResult().surface + ' kg/cm² (' + getFITResult().surfacePSI + ' PSI)'}`)}
+                  onClick={() => copyToClipboard(
+                    lang === 'en'
+                      ? `FIT TEST REPORT:\n- Target EMW: ${fit.targetEMW} ${unitMode === 'field' ? 'ppg' : 'g/L'}\n- Current MW: ${fit.currentMW} ${unitMode === 'field' ? 'ppg' : 'g/L'}\n- Casing Shoe TVD: ${fit.shoeTVD} ${unitMode === 'field' ? 'ft' : 'm'}\n- SURFACE PRESSURE: ${unitMode === 'field' ? getFITResult().surfacePSI + ' PSI' : getFITResult().surface + ' kg/cm² (' + getFITResult().surfacePSI + ' PSI)'}`
+                      : `REPORTE PRUEBA FIT:\n- EMW Objetivo: ${fit.targetEMW} ${unitMode === 'field' ? 'ppg' : 'g/L'}\n- Dens. Actual: ${fit.currentMW} ${unitMode === 'field' ? 'ppg' : 'g/L'}\n- TVD Zapata: ${fit.shoeTVD} ${unitMode === 'field' ? 'ft' : 'm'}\n- PRESIÓN SUPERFICIE: ${unitMode === 'field' ? getFITResult().surfacePSI + ' PSI' : getFITResult().surface + ' kg/cm² (' + getFITResult().surfacePSI + ' PSI)'}`
+                  )}
                   className="p-3 bg-white/10 hover:bg-halliburton-red rounded-2xl transition-all shadow-lg flex items-center gap-2 text-[10px] font-black uppercase tracking-widest"
                 >
                   <Icon name="share-2" size={14} /> {lang === 'es' ? 'Copiar Reporte' : 'Copy Report'}
@@ -3463,7 +3478,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                         const reason = c2Val > 0
                           ? `This is because the diluent contains solids (C2 = ${lgs.c2}%).`
                           : `This is due to the high solids conversion required (from ${lgs.c1}% to ${lgs.cf}%).`;
-                        return `💡 Operative Diagnosis: Dilution volume is high (${getLGSResult().factor}x). ${reason} It is recommended to check shaker screens, verify solids control equipment efficiency, and evaluate centrifuge run time.`;
+                        return `💡 Operational Diagnosis: Dilution volume is high (${getLGSResult().factor}x). ${reason} It is recommended to check shaker screens, verify solids control equipment efficiency, and evaluate centrifuge run time.`;
                       }
                     })()}
                   </div>
@@ -3484,21 +3499,37 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                   onClick={() => {
                     const res = getLgsRetortResult();
                     if (res.invalid) return;
+                    const isEn = lang === 'en';
                     copyToClipboard(
-                      `ANÁLISIS LGS & WPS (ESTÁNDAR BAROID):\n` +
-                      `- Relación O/W: ${res.owr}\n` +
-                      `- WPS (Salinidad): ${res.wps.toFixed(0)} ppm\n` +
-                      `- Cloruros Lodo: ${res.cl_mgL.toFixed(0)} mg/L\n` +
-                      `- Calcio Lodo: ${res.c_Ca_df.toFixed(0)} mg/L\n` +
-                      `- NaCl Salmuera: ${res.w_NaCl.toFixed(2)} %p\n` +
-                      `- CaCl2 Salmuera: ${res.w_CaCl2.toFixed(2)} %p\n` +
-                      `- NaCl Lodo: ${res.c_NaCl_df.toFixed(0)} mg/L\n` +
-                      `- CaCl2 Lodo: ${res.c_CaCl2_df.toFixed(0)} mg/L\n` +
-                      `- Dens. Salmuera: ${res.rho_brine.toFixed(5)} SG\n` +
-                      `- Sólidos Secos (Vds): ${res.v_ss.toFixed(2)}%\n` +
-                      `- ASG: ${res.asg.toFixed(3)}\n` +
-                      `- LGS: ${res.pctLgs.toFixed(2)}% (${res.lgs_mass.toFixed(2)} ${unitMode === 'field' ? 'ppb' : 'kg/m³'})\n` +
-                      `- Barita (HGS): ${res.pctBarite.toFixed(2)}% (${res.barite_mass.toFixed(2)} ${unitMode === 'field' ? 'ppb' : 'kg/m³'})`
+                      isEn
+                        ? `LGS & WPS ANALYSIS (BAROID STANDARD):\n` +
+                          `- O/W Ratio: ${res.owr}\n` +
+                          `- WPS (Salinity): ${res.wps.toFixed(0)} ppm\n` +
+                          `- Mud Chlorides: ${res.cl_mgL.toFixed(0)} mg/L\n` +
+                          `- Mud Calcium: ${res.c_Ca_df.toFixed(0)} mg/L\n` +
+                          `- Brine NaCl: ${res.w_NaCl.toFixed(2)} wt%\n` +
+                          `- Brine CaCl2: ${res.w_CaCl2.toFixed(2)} wt%\n` +
+                          `- Mud NaCl: ${res.c_NaCl_df.toFixed(0)} mg/L\n` +
+                          `- Mud CaCl2: ${res.c_CaCl2_df.toFixed(0)} mg/L\n` +
+                          `- Brine Density: ${res.rho_brine.toFixed(5)} SG\n` +
+                          `- Dry Solids (Vds): ${res.v_ss.toFixed(2)}%\n` +
+                          `- ASG: ${res.asg.toFixed(3)}\n` +
+                          `- LGS: ${res.pctLgs.toFixed(2)}% (${res.lgs_mass.toFixed(2)} ${unitMode === 'field' ? 'ppb' : 'kg/m³'})\n` +
+                          `- Barite (HGS): ${res.pctBarite.toFixed(2)}% (${res.barite_mass.toFixed(2)} ${unitMode === 'field' ? 'ppb' : 'kg/m³'})`
+                        : `ANÁLISIS LGS & WPS (ESTÁNDAR BAROID):\n` +
+                          `- Relación O/W: ${res.owr}\n` +
+                          `- WPS (Salinidad): ${res.wps.toFixed(0)} ppm\n` +
+                          `- Cloruros Fluido: ${res.cl_mgL.toFixed(0)} mg/L\n` +
+                          `- Calcio Fluido: ${res.c_Ca_df.toFixed(0)} mg/L\n` +
+                          `- NaCl Salmuera: ${res.w_NaCl.toFixed(2)} %p\n` +
+                          `- CaCl2 Salmuera: ${res.w_CaCl2.toFixed(2)} %p\n` +
+                          `- NaCl Fluido: ${res.c_NaCl_df.toFixed(0)} mg/L\n` +
+                          `- CaCl2 Fluido: ${res.c_CaCl2_df.toFixed(0)} mg/L\n` +
+                          `- Dens. Salmuera: ${res.rho_brine.toFixed(5)} SG\n` +
+                          `- Sólidos Secos (Vds): ${res.v_ss.toFixed(2)}%\n` +
+                          `- ASG: ${res.asg.toFixed(3)}\n` +
+                          `- LGS: ${res.pctLgs.toFixed(2)}% (${res.lgs_mass.toFixed(2)} ${unitMode === 'field' ? 'ppb' : 'kg/m³'})\n` +
+                          `- Barita (HGS): ${res.pctBarite.toFixed(2)}% (${res.barite_mass.toFixed(2)} ${unitMode === 'field' ? 'ppb' : 'kg/m³'})`
                     );
                   }}
                   className="p-3 bg-white/10 hover:bg-halliburton-red rounded-2xl transition-all shadow-lg flex items-center gap-2 text-[10px] font-black uppercase tracking-widest"
@@ -3529,13 +3560,13 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 mt-4 pt-4 border-t border-white/10 text-[9px] font-black uppercase tracking-wider text-white/80">
-                      <div>{lang === 'es' ? 'NaCl Salmuera' : 'NaCl Brine'}: <span className="text-white font-bold">{getLgsRetortResult().w_NaCl.toFixed(2)} %p</span></div>
-                      <div>{lang === 'es' ? 'CaCl₂ Salmuera' : 'CaCl₂ Brine'}: <span className="text-white font-bold">{getLgsRetortResult().w_CaCl2.toFixed(2)} %p</span></div>
+                      <div>{lang === 'es' ? 'NaCl Salmuera' : 'NaCl Brine'}: <span className="text-white font-bold">{getLgsRetortResult().w_NaCl.toFixed(2)} {lang === 'es' ? '%p' : 'wt%'}</span></div>
+                      <div>{lang === 'es' ? 'CaCl₂ Salmuera' : 'CaCl₂ Brine'}: <span className="text-white font-bold">{getLgsRetortResult().w_CaCl2.toFixed(2)} {lang === 'es' ? '%p' : 'wt%'}</span></div>
                     </div>
                     <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-white/10 text-[8px] font-black uppercase tracking-wider text-white/60">
-                      <div>Cloruros: <span className="text-white font-bold">{getLgsRetortResult().c_Cl_df.toLocaleString(lang === 'es' ? 'es-AR' : 'en-US', { maximumFractionDigits: 0 })} mg/L</span></div>
-                      <div>NaCl Lodo: <span className="text-white font-bold">{getLgsRetortResult().c_NaCl_df.toLocaleString(lang === 'es' ? 'es-AR' : 'en-US', { maximumFractionDigits: 0 })} mg/L</span></div>
-                      <div>CaCl₂ Lodo: <span className="text-white font-bold">{getLgsRetortResult().c_CaCl2_df.toLocaleString(lang === 'es' ? 'es-AR' : 'en-US', { maximumFractionDigits: 0 })} mg/L</span></div>
+                      <div>{lang === 'es' ? 'Cloruros' : 'Chlorides'}: <span className="text-white font-bold">{getLgsRetortResult().c_Cl_df.toLocaleString(lang === 'es' ? 'es-AR' : 'en-US', { maximumFractionDigits: 0 })} mg/L</span></div>
+                      <div>{lang === 'es' ? 'NaCl Fluido' : 'Mud NaCl'}: <span className="text-white font-bold">{getLgsRetortResult().c_NaCl_df.toLocaleString(lang === 'es' ? 'es-AR' : 'en-US', { maximumFractionDigits: 0 })} mg/L</span></div>
+                      <div>{lang === 'es' ? 'CaCl₂ Fluido' : 'Mud CaCl₂'}: <span className="text-white font-bold">{getLgsRetortResult().c_CaCl2_df.toLocaleString(lang === 'es' ? 'es-AR' : 'en-US', { maximumFractionDigits: 0 })} mg/L</span></div>
                     </div>
                   </div>
 
@@ -3544,14 +3575,16 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                     {/* LGS Card */}
                     <div className="p-6 bg-white/5 rounded-[2rem] border border-white/10 flex flex-col justify-between">
                       <div>
-                        <span className="text-[10px] font-black text-halliburton-red uppercase block mb-1 tracking-widest">Sólidos Baja Gravedad (LGS)</span>
+                        <span className="text-[10px] font-black text-halliburton-red uppercase block mb-1 tracking-widest">
+                          {lang === 'es' ? 'Sólidos Baja Gravedad (LGS)' : 'Low Gravity Solids (LGS)'}
+                        </span>
                         <div className="flex items-baseline gap-2">
                           <h5 className="text-4xl font-black italic text-white">{getLgsRetortResult().pctLgs.toFixed(2)}%</h5>
                           <span className="text-xs font-bold opacity-40 uppercase">Vol</span>
                         </div>
                       </div>
                       <div className="mt-3 pt-3 border-t border-white/5 flex items-baseline justify-between text-[11px] font-bold text-zinc-400">
-                        <span>Masa:</span>
+                        <span>{lang === 'es' ? 'Masa:' : 'Mass:'}</span>
                         <span className="text-white font-black">{getLgsRetortResult().lgs_mass.toFixed(2)} {unitMode === 'field' ? 'ppb' : 'kg/m³'}</span>
                       </div>
                     </div>
@@ -3559,14 +3592,16 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                     {/* Barite/High Gravity Solids Card */}
                     <div className="p-6 bg-white/5 rounded-[2rem] border border-white/10 flex flex-col justify-between">
                       <div>
-                        <span className="text-[10px] font-black text-zinc-400 uppercase block mb-1 tracking-widest">Sólidos Densificantes (Barita)</span>
+                        <span className="text-[10px] font-black text-zinc-400 uppercase block mb-1 tracking-widest">
+                          {lang === 'es' ? 'Sólidos Densificantes (Barita)' : 'Weighting Material (Barite / HGS)'}
+                        </span>
                         <div className="flex items-baseline gap-2">
                           <h5 className="text-4xl font-black italic text-zinc-300">{lgsRetort.hasBarite ? getLgsRetortResult().pctBarite.toFixed(2) + '%' : '0.00%'}</h5>
                           <span className="text-xs font-bold opacity-40 uppercase">Vol</span>
                         </div>
                       </div>
                       <div className="mt-3 pt-3 border-t border-white/5 flex items-baseline justify-between text-[11px] font-bold text-zinc-400">
-                        <span>Masa:</span>
+                        <span>{lang === 'es' ? 'Masa:' : 'Mass:'}</span>
                         <span className="text-white font-black">{lgsRetort.hasBarite ? getLgsRetortResult().barite_mass.toFixed(2) : '0.00'} {unitMode === 'field' ? 'ppb' : 'kg/m³'}</span>
                       </div>
                     </div>
@@ -3923,31 +3958,40 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                         </table>
                       </div>
                       <div className="flex justify-between items-center text-[9px] font-black uppercase tracking-widest text-zinc-500 pt-1">
-                        <span>Fórmula H-B: τ = τ₀ + K·γⁿ</span>
+                        <span>{lang === 'en' ? 'H-B Model: τ = τ₀ + K·γⁿ' : 'Fórmula H-B: τ = τ₀ + K·γⁿ'}</span>
                         <button
                           type="button"
                           onClick={() => {
+                            const isEn = lang === 'en';
                             let csv = "data:text/csv;charset=utf-8,\uFEFF";
-                            csv += `REOGRAMA COMPLETO HERSCHEL-BULKLEY\r\n`;
-                            csv += `Modo de Entrada: ${rheoInputMode === 'readings' ? 'Lecturas Fann Reales' : 'Parametros de Fluido'}\r\n`;
-                            csv += `VP=${Math.round(rheoRes.vp)} cP, YP=${Math.round(rheoRes.yp)} lb/100ft2, Tau0=${Math.round(rheoRes.tau0)} lb/100ft2\r\n\r\n`;
+                            csv += isEn
+                              ? `COMPLETE HERSCHEL-BULKLEY RHEOGRAM\r\n`
+                              : `REOGRAMA COMPLETO HERSCHEL-BULKLEY\r\n`;
+                            csv += isEn
+                              ? `Input Mode: ${rheoInputMode === 'readings' ? 'Actual Fann Readings' : 'Fluid Parameters'}\r\n`
+                              : `Modo de Entrada: ${rheoInputMode === 'readings' ? 'Lecturas Fann Reales' : 'Parametros de Fluido'}\r\n`;
+                            csv += `${isEn ? 'PV' : 'VP'}=${Math.round(rheoRes.vp)} cP, YP=${Math.round(rheoRes.yp)} lb/100ft2, Tau0=${Math.round(rheoRes.tau0)} lb/100ft2\r\n\r\n`;
                             if (rheoInputMode === 'readings') {
-                              csv += `RPM,Tasa de Corte (s-1),Lectura Real,Calculada H-B,Diferencia,Estado\r\n`;
+                              csv += isEn
+                                ? `RPM,Shear Rate (s-1),Actual Reading,Calculated H-B,Deviation,Status\r\n`
+                                : `RPM,Tasa de Corte (s-1),Lectura Real,Calculada H-B,Diferencia,Estado\r\n`;
                               rheoRes.data.forEach(d => {
                                 const diff = d.actualReading - d.thetaHB;
-                                const status = Math.abs(diff) > 1.5 ? "REVISAR" : "OK";
+                                const status = Math.abs(diff) > 1.5 ? (isEn ? "CHECK" : "REVISAR") : "OK";
                                 csv += `${d.rpm},${d.gamma.toFixed(3)},${Math.round(d.actualReading)},${Math.round(d.thetaHB)},${Math.round(diff)},${status}\r\n`;
                               });
                             } else {
-                              csv += `RPM,Tasa de Corte (s-1),Lectura de Dial (theta-HB),Lectura Bingham (theta-B),Viscosidad Aparente (cP)\r\n`;
+                              csv += isEn
+                                ? `RPM,Shear Rate (s-1),Dial Reading (theta-HB),Bingham Reading (theta-B)\r\n`
+                                : `RPM,Tasa de Corte (s-1),Lectura de Dial (theta-HB),Lectura Bingham (theta-B)\r\n`;
                               rheoRes.data.forEach(d => {
-                                csv += `${d.rpm},${d.gamma.toFixed(3)},${Math.round(d.thetaHB)},${Math.round(d.thetaBingham)},${Math.round(d.viscAparente)}\r\n`;
+                                csv += `${d.rpm},${d.gamma.toFixed(3)},${Math.round(d.thetaHB)},${Math.round(d.thetaBingham)}\r\n`;
                               });
                             }
                             const uri = encodeURI(csv);
                             const a = document.createElement("a");
                             a.setAttribute("href", uri);
-                            a.setAttribute("download", `perfil_reologia_fann_vp${rheoRes.vp}_yp${rheoRes.yp}.csv`);
+                            a.setAttribute("download", isEn ? `fann_rheology_profile_pv${Math.round(rheoRes.vp)}_yp${Math.round(rheoRes.yp)}.csv` : `perfil_reologia_fann_vp${Math.round(rheoRes.vp)}_yp${Math.round(rheoRes.yp)}.csv`);
                             document.body.appendChild(a);
                             a.click();
                             document.body.removeChild(a);

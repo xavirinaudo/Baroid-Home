@@ -166,9 +166,14 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
 
   const exportCSV = () => {
     let csv = "data:text/csv;charset=utf-8,\uFEFF";
+    const isEn = lang === 'en';
     csv += `${t.tripSheetTitle}\r\n`;
-    csv += `OD Sondeo: ${config.dpOd} in, ID: ${config.dpId} in, Condicion: ${config.pipeType === 'dry' ? t.tripDryPipe : t.tripWetPipe}\r\n`;
-    csv += `Calibracion Trip Tank: ${config.tankCalibLcm} L/cm, Desplazamiento Teorico: ${displacement.l_m.toFixed(2)} L/m\r\n\r\n`;
+    csv += isEn
+      ? `Drillpipe OD: ${config.dpOd} in, ID: ${config.dpId} in, Condition: ${config.pipeType === 'dry' ? t.tripDryPipe : t.tripWetPipe}\r\n`
+      : `OD Sondeo: ${config.dpOd} in, ID: ${config.dpId} in, Condicion: ${config.pipeType === 'dry' ? t.tripDryPipe : t.tripWetPipe}\r\n`;
+    csv += isEn
+      ? `Trip Tank Calibration: ${config.tankCalibLcm} L/cm, Theoretical Displacement: ${displacement.l_m.toFixed(2)} L/m\r\n\r\n`
+      : `Calibracion Trip Tank: ${config.tankCalibLcm} L/cm, Desplazamiento Teorico: ${displacement.l_m.toFixed(2)} L/m\r\n\r\n`;
     csv += `${t.tripStandNumber},${t.tripDepth},${t.tripStandLengthCol},${t.tripTheoreticalCol},${t.tripTankLevelCol},${t.tripRealCol},${t.tripDiffCol},${t.tripAccumCol},${t.tripStatusCol}\r\n`;
 
     evaluation.rows.forEach(r => {

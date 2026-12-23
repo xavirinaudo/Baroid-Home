@@ -162,7 +162,7 @@ const LotTraceabilityView = ({ initialQuery = '', onJumpToWarehouse, lang = 'es'
                         {p.sector_name} · Pos <span className="font-mono font-black text-halliburton-red">{p.col_label}{p.row_label}</span>
                       </span>
                       <div className="text-xs text-zinc-600 dark:text-slate-300">
-                        {p.product_name} &bull; Lote <span className="font-mono font-black text-amber-600 dark:text-amber-400">{p.lot_number}</span>
+                        {p.product_name} &bull; {lang === 'en' ? 'Lot' : 'Lote'} <span className="font-mono font-black text-amber-600 dark:text-amber-400">{p.lot_number}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
@@ -227,9 +227,9 @@ const LotTraceabilityView = ({ initialQuery = '', onJumpToWarehouse, lang = 'es'
                         </span>
                       </div>
                       <div className="text-xs font-bold text-zinc-700 dark:text-slate-200">
-                        {m.product_name} &bull; Lote <span className="font-mono text-amber-600 dark:text-amber-400">{m.lot_number}</span>
+                        {m.product_name} &bull; {lang === 'en' ? 'Lot' : 'Lote'} <span className="font-mono text-amber-600 dark:text-amber-400">{m.lot_number}</span>
                         {m.well_name && <span className="ml-2 text-blue-600 dark:text-blue-400">· {m.well_name}</span>}
-                        {m.remito_number && <span className="ml-2 font-mono text-zinc-500">· Rem: {m.remito_number}</span>}
+                        {m.remito_number && <span className="ml-2 font-mono text-zinc-500">· {lang === 'en' ? 'Ref' : 'Rem'}: {m.remito_number}</span>}
                       </div>
                       <div className="text-[11px] text-zinc-500 dark:text-slate-400">
                         {m.actor_name_snapshot}

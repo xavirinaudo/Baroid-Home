@@ -164,7 +164,7 @@ const TransferModal = ({
                     onChange={(e) => setCarrierInfo(e.target.value)}
                     onKeyDown={handleKeyDownEnterNext}
                     className="w-full min-h-[44px] input-style text-sm font-semibold"
-                    placeholder="PAS / Camión"
+                    placeholder={lang === 'en' ? 'Manifest / Truck' : 'PAS / Camión'}
                   />
                 </div>
               </div>

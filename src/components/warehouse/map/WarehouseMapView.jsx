@@ -988,7 +988,7 @@ const WarehouseMapView = ({
                         {prod.product}
                       </span>
                       <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-zinc-200 dark:border-slate-700 text-[11px] font-bold text-zinc-500 dark:text-slate-400">
-                        {prod.lots.length} {prod.lots.length === 1 ? 'lote' : 'lotes'} &bull; {prod.count} pallet(s)
+                        {prod.lots.length} {lang === 'en' ? (prod.lots.length === 1 ? 'lot' : 'lots') : (prod.lots.length === 1 ? 'lote' : 'lotes')} &bull; {prod.count} pallet(s)
                       </span>
                     </div>
                     <span className="text-base font-mono font-black tabular-nums text-zinc-900 dark:text-white shrink-0">
@@ -1061,7 +1061,7 @@ const WarehouseMapView = ({
                   <div className="min-w-0">
                     <div className="text-sm font-black uppercase text-zinc-900 dark:text-white">{prod.product}</div>
                     <div className="text-xs text-zinc-500 dark:text-slate-400 font-semibold">
-                      {prod.count} pallet(s) &bull; {prod.lots.length} {prod.lots.length === 1 ? 'lote' : 'lotes'} ({prod.lots.map((l) => l.lot).join(', ')})
+                      {prod.count} pallet(s) &bull; {prod.lots.length} {lang === 'en' ? (prod.lots.length === 1 ? 'lot' : 'lots') : (prod.lots.length === 1 ? 'lote' : 'lotes')} ({prod.lots.map((l) => l.lot).join(', ')})
                     </div>
                   </div>
                   <span className="text-base font-mono font-black tabular-nums text-halliburton-red shrink-0">

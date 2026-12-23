@@ -39,6 +39,7 @@ class WarehouseErrorBoundary extends React.Component {
         console.error("Warehouse Lots System Error:", error, errorInfo);
     }
     render() {
+        const isEn = this.props.lang === 'en';
         if (this.state.hasError) {
             return (
                 <div className="p-6 bg-red-50 dark:bg-red-950/30 border-2 border-red-500 rounded-3xl text-center space-y-4 max-w-xl mx-auto my-12 animate-fade-in shadow-xl">
@@ -46,7 +47,7 @@ class WarehouseErrorBoundary extends React.Component {
                         <Icon name="alert-triangle" size={24} />
                     </div>
                     <h3 className="text-base font-black uppercase text-red-600 dark:text-red-400">
-                        Error al Cargar la Vista de Almacén
+                        {isEn ? 'Error Loading Warehouse View' : 'Error al Cargar la Vista de Almacén'}
                     </h3>
                     <p className="text-xs text-zinc-600 dark:text-zinc-300 font-mono bg-white dark:bg-slate-900 p-3 rounded-xl border border-red-200 dark:border-red-800 break-words">
                         {this.state.error?.toString()}
@@ -56,7 +57,7 @@ class WarehouseErrorBoundary extends React.Component {
                             onClick={() => this.setState({ hasError: false, error: null })}
                             className="px-5 py-2.5 bg-halliburton-red hover:bg-red-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
                         >
-                            Reintentar Carga
+                            {isEn ? 'Retry Load' : 'Reintentar Carga'}
                         </button>
                         <button
                             onClick={() => {
@@ -69,7 +70,7 @@ class WarehouseErrorBoundary extends React.Component {
                             }}
                             className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
                         >
-                            Restaurar Respaldo Seguro
+                            {isEn ? 'Restore Safe Backup' : 'Restaurar Respaldo Seguro'}
                         </button>
                         <button
                             onClick={() => {
@@ -78,7 +79,7 @@ class WarehouseErrorBoundary extends React.Component {
                                 const url = URL.createObjectURL(blob);
                                 const a = document.createElement("a");
                                 a.href = url;
-                                a.download = `Respaldo_Emergencia_Almacen_${Date.now()}.json`;
+                                a.download = `Emergency_Warehouse_Backup_${Date.now()}.json`;
                                 document.body.appendChild(a);
                                 a.click();
                                 document.body.removeChild(a);
@@ -86,7 +87,7 @@ class WarehouseErrorBoundary extends React.Component {
                             }}
                             className="px-5 py-2.5 bg-zinc-200 dark:bg-slate-800 hover:bg-zinc-300 dark:hover:bg-slate-700 text-zinc-800 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
                         >
-                            Descargar JSON de Emergencia
+                            {isEn ? 'Download Emergency JSON' : 'Descargar JSON de Emergencia'}
                         </button>
                     </div>
                 </div>
@@ -485,7 +486,7 @@ const MainContent = ({
                             <PiletasSystem isEditing={isEditing} lang={lang} unitMode={unitMode} setUnitMode={setUnitMode} />
                         )}
                         {activeSector === 'warehouse' && (
-                            <WarehouseErrorBoundary>
+                            <WarehouseErrorBoundary lang={lang}>
                                 <WarehouseLotsSystem isEditing={isEditing} lang={lang} setLang={setLang} darkMode={darkMode} setDarkMode={setDarkMode} />
                             </WarehouseErrorBoundary>
                         )}

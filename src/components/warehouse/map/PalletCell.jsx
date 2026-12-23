@@ -205,7 +205,7 @@ const PalletCell = memo(({
           ? 'ring-4 ring-white shadow-[0_0_0_6px_rgba(245,158,11,0.9),0_10px_24px_rgba(0,0,0,0.45)] scale-105 z-30'
           : ''
       }`}
-      title={`${prodName} | Lote: ${lotNum} | ${formatQty(qty, lang)} ${pallet.unit}${isPartial ? ` (${pct}%)` : ''} | Pos: ${colLabel}${rowLabel}`}
+      title={`${prodName} | ${lang === 'en' ? 'Lot' : 'Lote'}: ${lotNum} | ${formatQty(qty, lang)} ${pallet.unit}${isPartial ? ` (${pct}%)` : ''} | Pos: ${colLabel}${rowLabel}`}
     >
       {/* Overlay Swap cuando se arrastra otro pallet encima */}
       {isDragTarget && (

@@ -315,80 +315,83 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
     if (!res || res.invalid) return;
     let txt = "";
     const isMetric = unitMode === 'metric';
+    const isEn = lang === 'en';
+    const sacksWord = isEn ? 'sacks of' : 'sacos de';
+    const pkgWord = isEn ? 'units of' : 'envases de';
 
     if (res.type === 'obm') {
       txt += `=========================================\n`;
-      txt += `  RECETA DE FORMULACIÓN OBM (BAROID)\n`;
+      txt += isEn ? `  OBM FORMULATION RECIPE (BAROID)\n` : `  RECETA DE FORMULACIÓN OBM (BAROID)\n`;
       txt += `=========================================\n`;
       if (isMetric) {
-        txt += `Volumen Final Target: ${res.vf.toFixed(2)} m³\n`;
-        txt += `Densidad Final Target: ${res.df.toFixed(2)} SG\n`;
-        txt += `Densidad Fase Fluida: ${res.dFaseFluida_sg.toFixed(2)} SG\n\n`;
-        txt += `DESGLOSE VOLUMÉTRICO:\n`;
-        txt += `- Aceite Base (NAP): ${res.volNap_m3.toFixed(2)} m³\n`;
-        txt += `- Agua Dulce: ${res.volWater_m3.toFixed(2)} m³\n`;
-        txt += `- Densificante (Barita): ${res.volWM_m3.toFixed(4)} m³\n`;
-        txt += `- Volumen Químicos: ${res.fTotal_m3.toFixed(4)} m³\n\n`;
-        txt += `RECETA DE MEZCLADO (EMPAQUES):\n`;
+        txt += `${isEn ? 'Target Final Volume' : 'Volumen Final Target'}: ${res.vf.toFixed(2)} m³\n`;
+        txt += `${isEn ? 'Target Final Density' : 'Densidad Final Target'}: ${res.df.toFixed(2)} SG\n`;
+        txt += `${isEn ? 'Liquid Phase Density' : 'Densidad Fase Fluida'}: ${res.dFaseFluida_sg.toFixed(2)} SG\n\n`;
+        txt += `${isEn ? 'VOLUMETRIC BREAKDOWN' : 'DESGLOSE VOLUMÉTRICO'}:\n`;
+        txt += `- ${isEn ? 'Base Oil (NAF)' : 'Aceite Base (NAP)'}: ${res.volNap_m3.toFixed(2)} m³\n`;
+        txt += `- ${isEn ? 'Fresh Water' : 'Agua Dulce'}: ${res.volWater_m3.toFixed(2)} m³\n`;
+        txt += `- ${isEn ? 'Weighting Material (Barite)' : 'Densificante (Barita)'}: ${res.volWM_m3.toFixed(4)} m³\n`;
+        txt += `- ${isEn ? 'Chemical Volume' : 'Volumen Químicos'}: ${res.fTotal_m3.toFixed(4)} m³\n\n`;
+        txt += `${isEn ? 'MIXING RECIPE (PACKAGING)' : 'RECETA DE MEZCLADO (EMPAQUES)'}:\n`;
         const massNapKg = res.volNap_m3 * 1000 * parseFloat(formSystem.sgOil);
         const massWaterKg = res.volWater_m3 * 1000;
-        txt += `- Aceite Base (NAP): ${res.volNap_m3.toFixed(2)} m³ (~${massNapKg.toFixed(0)} kg)\n`;
-        txt += `- Agua Dulce: ${res.volWater_m3.toFixed(2)} m³ (~${massWaterKg.toFixed(0)} kg)\n`;
-        txt += `- Sal Seca: ${res.massSalt_kg.toFixed(2)} kg (~${res.sacksSalt} sacos de 25 kg)\n`;
-        txt += `- Barita: ${res.massWM_kg.toFixed(2)} kg (~${res.sacksWM} sacos de 50 kg)\n`;
+        txt += `- ${isEn ? 'Base Oil (NAF)' : 'Aceite Base (NAP)'}: ${res.volNap_m3.toFixed(2)} m³ (~${massNapKg.toFixed(0)} kg)\n`;
+        txt += `- ${isEn ? 'Fresh Water' : 'Agua Dulce'}: ${res.volWater_m3.toFixed(2)} m³ (~${massWaterKg.toFixed(0)} kg)\n`;
+        txt += `- ${isEn ? 'Dry Salt' : 'Sal Seca'}: ${res.massSalt_kg.toFixed(2)} kg (~${res.sacksSalt} ${sacksWord} 25 kg)\n`;
+        txt += `- ${isEn ? 'Barite' : 'Barita'}: ${res.massWM_kg.toFixed(2)} kg (~${res.sacksWM} ${sacksWord} 50 kg)\n`;
         res.finalAdditives.forEach(add => {
           const valMetric = add.isLiquid ? add.totalValMetric : add.totalKg;
-          const uMetric = add.isLiquid ? 'lt' : 'kg';
-          txt += `- ${add.name}: ${valMetric.toFixed(2)} ${uMetric} (~${add.sacks} envases de ${add.pkgSize} ${uMetric}) [Conc: ${add.concentration} kg/m³]\n`;
+          const uMetric = add.isLiquid ? 'L' : 'kg';
+          txt += `- ${add.name}: ${valMetric.toFixed(2)} ${uMetric} (~${add.sacks} ${pkgWord} ${add.pkgSize} ${uMetric}) [Conc: ${add.concentration} kg/m³]\n`;
         });
       } else {
-        txt += `Volumen Final Target: ${res.vf.toFixed(2)} bbl\n`;
-        txt += `Densidad Final Target: ${res.df.toFixed(2)} ppg\n`;
-        txt += `Densidad Fase Fluida: ${res.dFaseFluida.toFixed(2)} ppg\n\n`;
-        txt += `DESGLOSE VOLUMÉTRICO:\n`;
-        txt += `- Aceite Base (NAP): ${res.volNap.toFixed(2)} bbl\n`;
-        txt += `- Agua Dulce: ${res.volWater.toFixed(2)} bbl\n`;
-        txt += `- Densificante (Barita): ${res.volWM.toFixed(4)} bbl\n`;
-        txt += `- Volumen Químicos (F_total): ${res.fTotal.toFixed(4)} bbl\n\n`;
-        txt += `RECETA DE MEZCLADO (EMPAQUES):\n`;
-        txt += `- Aceite Base (NAP): ${res.volNap.toFixed(2)} bbl\n`;
-        txt += `- Agua Dulce: ${res.volWater.toFixed(2)} bbl\n`;
-        txt += `- Sal Seca: ${res.massSalt.toFixed(2)} lbs (~${res.sacksSalt} sacos de 50 lbs)\n`;
-        txt += `- Barita: ${res.massWM.toFixed(2)} lbs (~${res.sacksWM} sacos de 100 lbs)\n`;
+        txt += `${isEn ? 'Target Final Volume' : 'Volumen Final Target'}: ${res.vf.toFixed(2)} bbl\n`;
+        txt += `${isEn ? 'Target Final Density' : 'Densidad Final Target'}: ${res.df.toFixed(2)} ppg\n`;
+        txt += `${isEn ? 'Liquid Phase Density' : 'Densidad Fase Fluida'}: ${res.dFaseFluida.toFixed(2)} ppg\n\n`;
+        txt += `${isEn ? 'VOLUMETRIC BREAKDOWN' : 'DESGLOSE VOLUMÉTRICO'}:\n`;
+        txt += `- ${isEn ? 'Base Oil (NAF)' : 'Aceite Base (NAP)'}: ${res.volNap.toFixed(2)} bbl\n`;
+        txt += `- ${isEn ? 'Fresh Water' : 'Agua Dulce'}: ${res.volWater.toFixed(2)} bbl\n`;
+        txt += `- ${isEn ? 'Weighting Material (Barite)' : 'Densificante (Barita)'}: ${res.volWM.toFixed(4)} bbl\n`;
+        txt += `- ${isEn ? 'Chemical Volume (F_total)' : 'Volumen Químicos (F_total)'}: ${res.fTotal.toFixed(4)} bbl\n\n`;
+        txt += `${isEn ? 'MIXING RECIPE (PACKAGING)' : 'RECETA DE MEZCLADO (EMPAQUES)'}:\n`;
+        txt += `- ${isEn ? 'Base Oil (NAF)' : 'Aceite Base (NAP)'}: ${res.volNap.toFixed(2)} bbl\n`;
+        txt += `- ${isEn ? 'Fresh Water' : 'Agua Dulce'}: ${res.volWater.toFixed(2)} bbl\n`;
+        txt += `- ${isEn ? 'Dry Salt' : 'Sal Seca'}: ${res.massSalt.toFixed(2)} lb (~${res.sacksSalt} ${sacksWord} 50 lb)\n`;
+        txt += `- ${isEn ? 'Barite' : 'Barita'}: ${res.massWM.toFixed(2)} lb (~${res.sacksWM} ${sacksWord} 100 lb)\n`;
         res.finalAdditives.forEach(add => {
           const valField = add.isLiquid ? add.totalVal : add.totalLbs;
-          const uField = add.isLiquid ? 'gal' : 'lbs';
-          txt += `- ${add.name}: ${valField.toFixed(2)} ${uField} (~${add.sacks} envases de ${add.pkgSize} ${uField}) [Conc: ${add.concentration} ppb]\n`;
+          const uField = add.isLiquid ? 'gal' : 'lb';
+          txt += `- ${add.name}: ${valField.toFixed(2)} ${uField} (~${add.sacks} ${pkgWord} ${add.pkgSize} ${uField}) [Conc: ${add.concentration} ppb]\n`;
         });
       }
     } else {
       txt += `=========================================\n`;
-      txt += `  RECETA DE FORMULACIÓN WBM (BAROID)\n`;
+      txt += isEn ? `  WBM FORMULATION RECIPE (BAROID)\n` : `  RECETA DE FORMULACIÓN WBM (BAROID)\n`;
       txt += `=========================================\n`;
       const volUnit = isMetric ? "m³" : "bbl";
       const densUnit = isMetric ? "SG" : "ppg";
       const concUnit = isMetric ? "kg/m³" : "ppb";
 
       if (res.mode === 'weights') {
-        txt += `MODO: Calcular Volúmenes de Mezcla\n`;
-        txt += `Volumen Final Target: ${res.vf.toFixed(2)} ${volUnit}\n`;
-        txt += `Densidad Final Target: ${res.df.toFixed(2)} ${densUnit}\n\n`;
-        txt += `DESGLOSE VOLUMÉTRICO:\n`;
-        txt += `- Lodo Base 1 (D1 = ${res.d1.toFixed(2)} ${densUnit}): ${res.v1.toFixed(2)} ${volUnit}\n`;
-        txt += `- Diluyente 2 (D2 = ${res.d2.toFixed(2)} ${densUnit}): ${res.v2.toFixed(2)} ${volUnit}\n`;
-        txt += `- Volumen Químicos: ${(isMetric ? res.vc_m3 : res.vc).toFixed(4)} ${volUnit}\n\n`;
+        txt += `${isEn ? 'MODE: Calculate Blend Volumes' : 'MODO: Calcular Volúmenes de Mezcla'}\n`;
+        txt += `${isEn ? 'Target Final Volume' : 'Volumen Final Target'}: ${res.vf.toFixed(2)} ${volUnit}\n`;
+        txt += `${isEn ? 'Target Final Density' : 'Densidad Final Target'}: ${res.df.toFixed(2)} ${densUnit}\n\n`;
+        txt += `${isEn ? 'VOLUMETRIC BREAKDOWN' : 'DESGLOSE VOLUMÉTRICO'}:\n`;
+        txt += `- ${isEn ? 'Base Mud 1' : 'Fluido Base 1'} (D1 = ${res.d1.toFixed(2)} ${densUnit}): ${res.v1.toFixed(2)} ${volUnit}\n`;
+        txt += `- ${isEn ? 'Diluent 2' : 'Diluyente 2'} (D2 = ${res.d2.toFixed(2)} ${densUnit}): ${res.v2.toFixed(2)} ${volUnit}\n`;
+        txt += `- ${isEn ? 'Chemical Volume' : 'Volumen Químicos'}: ${(isMetric ? res.vc_m3 : res.vc).toFixed(4)} ${volUnit}\n\n`;
       } else {
-        txt += `MODO: Calcular Blend Final\n`;
-        txt += `Volumen Base 1 (V1): ${res.v1.toFixed(2)} ${volUnit} (${res.d1.toFixed(2)} ${densUnit})\n`;
-        txt += `Volumen Diluyente 2 (V2): ${res.v2.toFixed(2)} ${volUnit} (${res.d2.toFixed(2)} ${densUnit})\n`;
-        txt += `Volumen Final Resultante: ${res.vf.toFixed(2)} ${volUnit}\n`;
-        txt += `Densidad Final Resultante: ${res.df.toFixed(2)} ${densUnit}\n\n`;
+        txt += `${isEn ? 'MODE: Calculate Final Blend' : 'MODO: Calcular Blend Final'}\n`;
+        txt += `${isEn ? 'Base Fluid 1 Volume (V1)' : 'Volumen Base 1 (V1)'}: ${res.v1.toFixed(2)} ${volUnit} (${res.d1.toFixed(2)} ${densUnit})\n`;
+        txt += `${isEn ? 'Diluent 2 Volume (V2)' : 'Volumen Diluyente 2 (V2)'}: ${res.v2.toFixed(2)} ${volUnit} (${res.d2.toFixed(2)} ${densUnit})\n`;
+        txt += `${isEn ? 'Resulting Final Volume' : 'Volumen Final Resultante'}: ${res.vf.toFixed(2)} ${volUnit}\n`;
+        txt += `${isEn ? 'Resulting Final Density' : 'Densidad Final Resultante'}: ${res.df.toFixed(2)} ${densUnit}\n\n`;
       }
-      txt += `RECETA DE ADITIVOS:\n`;
+      txt += `${isEn ? 'ADDITIVE RECIPE' : 'RECETA DE ADITIVOS'}:\n`;
       res.finalAdditives.forEach(add => {
         const val = isMetric ? (add.isLiquid ? add.totalValMetric : add.totalKg) : (add.isLiquid ? add.totalVal : add.totalLbs);
-        const unit = isMetric ? (add.isLiquid ? 'lt' : 'kg') : (add.isLiquid ? 'gal' : 'lbs');
-        txt += `- ${add.name}: ${val.toFixed(2)} ${unit} (~${add.sacks} envases de ${add.pkgSize} ${unit}) [Conc: ${add.concentration} ${concUnit}]\n`;
+        const unit = isMetric ? (add.isLiquid ? 'L' : 'kg') : (add.isLiquid ? 'gal' : 'lb');
+        txt += `- ${add.name}: ${val.toFixed(2)} ${unit} (~${add.sacks} ${pkgWord} ${add.pkgSize} ${unit}) [Conc: ${add.concentration} ${concUnit}]\n`;
       });
     }
     txt += `=========================================\n`;
@@ -1028,27 +1031,52 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
                   {/* Explicación de Columnas */}
                   <div className="p-4 bg-zinc-100 dark:bg-slate-900/50 rounded-2xl text-[9px] text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider leading-relaxed space-y-1 border border-zinc-200/50 dark:border-zinc-800/50">
-                    <p><span className="text-halliburton-red">SG (Densidad):</span> Gravedad específica del producto (Agua = 1.0). Permite calcular el volumen ocupado por los químicos.</p>
+                    <p>
+                      <span className="text-halliburton-red">SG ({lang === 'en' ? 'Specific Gravity' : 'Densidad'}):</span>{' '}
+                      {lang === 'en'
+                        ? 'Product specific gravity (Water = 1.0). Used to compute volumetric displacement of chemical additives.'
+                        : 'Gravedad específica del producto (Agua = 1.0). Permite calcular el volumen ocupado por los químicos.'}
+                    </p>
                     {unitMode === 'field' ? (
                       <>
-                        <p><span className="text-halliburton-red">Conc (ppb):</span> Concentración requerida en libras por barril de lodo (ppb / lb/bbl).</p>
-                        <p><span className="text-halliburton-red">Envase (lb):</span> Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.</p>
+                        <p>
+                          <span className="text-halliburton-red">Conc (ppb):</span>{' '}
+                          {lang === 'en'
+                            ? 'Target concentration in pounds per barrel of fluid (ppb / lb/bbl).'
+                            : 'Concentración requerida en libras por barril de fluido (ppb / lb/bbl).'}
+                        </p>
+                        <p>
+                          <span className="text-halliburton-red">{lang === 'en' ? 'Pkg (lb)' : 'Envase (lb)'}:</span>{' '}
+                          {lang === 'en'
+                            ? 'Net weight of commercial sack or drum to estimate package count.'
+                            : 'Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.'}
+                        </p>
                       </>
                     ) : (
                       <>
-                        <p><span className="text-halliburton-red">Conc (kg/m³):</span> Concentración requerida en kilogramos por metro cúbico (kg/m³ o g/L).</p>
-                        <p><span className="text-halliburton-red">Envase (kg):</span> Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.</p>
+                        <p>
+                          <span className="text-halliburton-red">Conc (kg/m³):</span>{' '}
+                          {lang === 'en'
+                            ? 'Target concentration in kilograms per cubic meter (kg/m³ or g/L).'
+                            : 'Concentración requerida en kilogramos por metro cúbico (kg/m³ o g/L).'}
+                        </p>
+                        <p>
+                          <span className="text-halliburton-red">{lang === 'en' ? 'Pkg (kg)' : 'Envase (kg)'}:</span>{' '}
+                          {lang === 'en'
+                            ? 'Net weight of commercial sack or drum to estimate package count.'
+                            : 'Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.'}
+                        </p>
                       </>
                     )}
                   </div>
 
                   {/* Column Headers */}
                   <div className="grid grid-cols-12 gap-2 px-3 text-[9px] font-black uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">
-                    <div className="col-span-3">Nombre Producto</div>
-                    <div className="col-span-2 text-center">Tipo</div>
+                    <div className="col-span-3">{t.formProductName}</div>
+                    <div className="col-span-2 text-center">{lang === 'en' ? 'Type' : 'Tipo'}</div>
                     <div className="col-span-2 text-center">SG</div>
                     <div className="col-span-2 text-center">Conc ({unitMode === 'field' ? 'ppb' : 'kg/m³'})</div>
-                    <div className="col-span-2 text-center">Empaque ({unitMode === 'field' ? 'lb' : 'kg/lt'})</div>
+                    <div className="col-span-2 text-center">{lang === 'en' ? 'Pkg' : 'Empaque'} ({unitMode === 'field' ? 'lb' : 'kg/lt'})</div>
                     <div className="col-span-1"></div>
                   </div>
 
@@ -1065,7 +1093,7 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
                               setObmAdditives(newAdd);
                             }}
                             className="w-full bg-zinc-50 dark:bg-slate-900 border border-zinc-200 dark:border-zinc-700 rounded-lg p-1.5 text-xs font-bold focus:border-halliburton-red outline-none"
-                            placeholder="Nombre Producto"
+                            placeholder={t.formProductName}
                           />
                         </div>
                         <div className="col-span-2">
@@ -1084,8 +1112,8 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
                             }}
                             className="w-full bg-zinc-50 dark:bg-slate-900 border border-zinc-200 dark:border-zinc-700 rounded-lg p-1.5 text-xs font-bold focus:border-halliburton-red outline-none shadow-inner"
                           >
-                            <option value="solid">Sólido</option>
-                            <option value="liquid">Líquido</option>
+                            <option value="solid">{lang === 'en' ? 'Solid' : 'Sólido'}</option>
+                            <option value="liquid">{lang === 'en' ? 'Liquid' : 'Líquido'}</option>
                           </select>
                         </div>
                         <div className="col-span-2">
@@ -1295,27 +1323,52 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
                   {/* Explicación de Columnas */}
                   <div className="p-4 bg-zinc-100 dark:bg-slate-900/50 rounded-2xl text-[9px] text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider leading-relaxed space-y-1 border border-zinc-200/50 dark:border-zinc-800/50">
-                    <p><span className="text-halliburton-red">SG (Densidad):</span> Gravedad específica del producto (Agua = 1.0). Permite calcular el volumen ocupado por los químicos.</p>
+                    <p>
+                      <span className="text-halliburton-red">SG ({lang === 'en' ? 'Specific Gravity' : 'Densidad'}):</span>{' '}
+                      {lang === 'en'
+                        ? 'Product specific gravity (Water = 1.0). Used to compute volumetric displacement of chemical additives.'
+                        : 'Gravedad específica del producto (Agua = 1.0). Permite calcular el volumen ocupado por los químicos.'}
+                    </p>
                     {unitMode === 'field' ? (
                       <>
-                        <p><span className="text-halliburton-red">Conc (ppb):</span> Concentración requerida en libras por barril de lodo (ppb / lb/bbl).</p>
-                        <p><span className="text-halliburton-red">Envase (lb):</span> Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.</p>
+                        <p>
+                          <span className="text-halliburton-red">Conc (ppb):</span>{' '}
+                          {lang === 'en'
+                            ? 'Target concentration in pounds per barrel of fluid (ppb / lb/bbl).'
+                            : 'Concentración requerida en libras por barril de fluido (ppb / lb/bbl).'}
+                        </p>
+                        <p>
+                          <span className="text-halliburton-red">{lang === 'en' ? 'Pkg (lb)' : 'Envase (lb)'}:</span>{' '}
+                          {lang === 'en'
+                            ? 'Net weight of commercial sack or drum to estimate package count.'
+                            : 'Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.'}
+                        </p>
                       </>
                     ) : (
                       <>
-                        <p><span className="text-halliburton-red">Conc (kg/m³):</span> Concentración requerida en kilogramos por metro cúbico (kg/m³ o g/L).</p>
-                        <p><span className="text-halliburton-red">Envase (kg):</span> Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.</p>
+                        <p>
+                          <span className="text-halliburton-red">Conc (kg/m³):</span>{' '}
+                          {lang === 'en'
+                            ? 'Target concentration in kilograms per cubic meter (kg/m³ or g/L).'
+                            : 'Concentración requerida en kilogramos por metro cúbico (kg/m³ o g/L).'}
+                        </p>
+                        <p>
+                          <span className="text-halliburton-red">{lang === 'en' ? 'Pkg (kg)' : 'Envase (kg)'}:</span>{' '}
+                          {lang === 'en'
+                            ? 'Net weight of commercial sack or drum to estimate package count.'
+                            : 'Peso neto de la bolsa o tambor comercial para estimar la cantidad de envases.'}
+                        </p>
                       </>
                     )}
                   </div>
 
                   {/* Column Headers */}
                   <div className="grid grid-cols-12 gap-2 px-3 text-[9px] font-black uppercase text-zinc-400 dark:text-zinc-500 tracking-wider">
-                    <div className="col-span-3">Nombre Producto</div>
-                    <div className="col-span-2 text-center">Tipo</div>
+                    <div className="col-span-3">{t.formProductName}</div>
+                    <div className="col-span-2 text-center">{lang === 'en' ? 'Type' : 'Tipo'}</div>
                     <div className="col-span-2 text-center">SG</div>
                     <div className="col-span-2 text-center">Conc ({unitMode === 'field' ? 'ppb' : 'kg/m³'})</div>
-                    <div className="col-span-2 text-center">Empaque ({unitMode === 'field' ? 'lb' : 'kg/lt'})</div>
+                    <div className="col-span-2 text-center">{lang === 'en' ? 'Pkg' : 'Empaque'} ({unitMode === 'field' ? 'lb' : 'kg/lt'})</div>
                     <div className="col-span-1"></div>
                   </div>
 
@@ -1332,7 +1385,7 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
                               setWbmAdditives(newAdd);
                             }}
                             className="w-full bg-zinc-50 dark:bg-slate-900 border border-zinc-200 dark:border-zinc-700 rounded-lg p-1.5 text-xs font-bold focus:border-halliburton-red outline-none"
-                            placeholder="Nombre Producto"
+                            placeholder={t.formProductName}
                           />
                         </div>
                         <div className="col-span-2">
@@ -1351,8 +1404,8 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
                             }}
                             className="w-full bg-zinc-50 dark:bg-slate-900 border border-zinc-200 dark:border-zinc-700 rounded-lg p-1.5 text-xs font-bold focus:border-halliburton-red outline-none shadow-inner"
                           >
-                            <option value="solid">Sólido</option>
-                            <option value="liquid">Líquido</option>
+                            <option value="solid">{lang === 'en' ? 'Solid' : 'Sólido'}</option>
+                            <option value="liquid">{lang === 'en' ? 'Liquid' : 'Líquido'}</option>
                           </select>
                         </div>
                         <div className="col-span-2">

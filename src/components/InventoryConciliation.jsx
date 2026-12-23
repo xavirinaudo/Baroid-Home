@@ -346,7 +346,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                     totalKgL: 0,
                     unit: 'KG',
                     palletsCount: 0,
-                    packageDetailsList: ['Stock Físico 0'],
+                    packageDetailsList: [lang === 'en' ? 'Physical Stock 0' : 'Stock Físico 0'],
                     isLiquid: false,
                     isExtraZero: true
                 });
@@ -599,19 +599,21 @@ const InventoryConciliation = ({ isEditing, lang }) => {
             }).filter(p => p !== null);
             if (newProducts.length > 0) {
                 setProducts(newProducts);
-                alert(`Se cargaron ${newProducts.length} productos.`);
+                alert(lang === 'en' ? `Loaded ${newProducts.length} products.` : `Se cargaron ${newProducts.length} productos.`);
             }
         };
         reader.readAsText(file);
     };
 
     const downloadCSVTemplate = () => {
-        const csvContent = "Producto,Factor (kg/L)\nBAROID,1.0\nGELTONE II,22.7\nRM-63,208.0\nLIME FG,20.0";
+        const csvContent = lang === 'en'
+            ? "Product,Factor (kg/L)\nBAROID,1.0\nGELTONE II,22.7\nRM-63,208.0\nLIME FG,20.0"
+            : "Producto,Factor (kg/L)\nBAROID,1.0\nGELTONE II,22.7\nRM-63,208.0\nLIME FG,20.0";
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.setAttribute("href", url);
-        link.setAttribute("download", "plantilla_inventario_baroid.csv");
+        link.setAttribute("download", lang === 'en' ? "baroid_inventory_template.csv" : "plantilla_inventario_baroid.csv");
         link.style.visibility = 'hidden';
         document.body.appendChild(link);
         link.click();
@@ -660,7 +662,9 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                         <div className="flex items-center gap-2">
                             <span className="text-[10px] font-black uppercase tracking-widest text-halliburton-red">BAROID LMP &bull; YPF</span>
                             <span className="text-zinc-300 dark:text-zinc-700">&bull;</span>
-                            <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">WellSight vs Físico</span>
+                            <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">
+                                {lang === 'en' ? 'WellSight vs Physical' : 'WellSight vs Físico'}
+                            </span>
                         </div>
                         <h3 className="text-2xl lg:text-3xl font-black uppercase italic tracking-tighter text-zinc-800 dark:text-white title-font">
                             {t.invReconcTitle}
@@ -675,7 +679,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                         <button
                             onClick={handleSyncFromWarehouse}
                             className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
-                            title="Actualizar stock físico directamente desde el diagrama de pallets"
+                            title={lang === 'en' ? 'Sync physical stock directly from the pallet layout map' : 'Actualizar stock físico directamente desde el diagrama de pallets'}
                         >
                             <Icon name="refresh-cw" size={13} />
                             <span>{t.invSyncFromWarehouseBtn || "Sincronizar Almacén"}</span>
@@ -852,7 +856,9 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                     <div className="flex justify-between items-center">
                         <div>
                             <h4 className="text-lg font-black uppercase italic text-zinc-800 dark:text-zinc-200">{t.invMasterCatalog}</h4>
-                            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">Factores de conversión oficiales Baroid</p>
+                            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">
+                                {lang === 'en' ? 'Official Baroid packaging conversion factors' : 'Factores de conversión oficiales Baroid'}
+                            </p>
                         </div>
                         <button onClick={addProduct} className="btn-primary px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-md">
                             <Icon name="plus" size={13} className="inline mr-1" />
@@ -921,9 +927,13 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                 <div className="hidden print:block border-b-2 border-zinc-800 pb-3 mb-4">
                     <div className="flex items-center justify-between">
                         <div>
-                            <h2 className="text-xl font-black uppercase tracking-tight text-black">BAROID LMP &bull; CONCILIACIÓN OFICIAL DE INVENTARIO</h2>
+                            <h2 className="text-xl font-black uppercase tracking-tight text-black">
+                                {lang === 'en' ? 'BAROID LMP • OFFICIAL INVENTORY RECONCILIATION' : 'BAROID LMP • CONCILIACIÓN OFICIAL DE INVENTARIO'}
+                            </h2>
                             <p className="text-xs text-zinc-600 font-bold">
-                                Modalidad: {activeTab === 'warehouse' ? 'Sincronizado desde Diagrama de Almacén' : 'Carga Manual'} &bull; Fecha: {new Date().toLocaleDateString()}
+                                {lang === 'en'
+                                    ? `Mode: ${activeTab === 'warehouse' ? 'Synced from Warehouse Map' : 'Manual Entry'} • Date: ${new Date().toLocaleDateString()}`
+                                    : `Modalidad: ${activeTab === 'warehouse' ? 'Sincronizado desde Diagrama de Almacén' : 'Carga Manual'} • Fecha: ${new Date().toLocaleDateString()}`}
                             </p>
                         </div>
                         <div className="text-right text-xs font-mono text-zinc-700">
@@ -941,10 +951,12 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                             <div className="flex items-center gap-2">
                                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-black uppercase text-[10px]">
                                     <Icon name="check-circle" size={12} />
-                                    <span>Diagrama Conectado</span>
+                                    <span>{lang === 'en' ? 'Warehouse Synced' : 'Diagrama Conectado'}</span>
                                 </span>
                                 <span className="text-zinc-400 font-bold">
-                                    {displayWarehouseRows.length} productos con stock o en seguimiento
+                                    {lang === 'en'
+                                        ? `${displayWarehouseRows.length} products in stock or tracked`
+                                        : `${displayWarehouseRows.length} productos con stock o en seguimiento`}
                                 </span>
                             </div>
                             <div className="text-[10px] font-bold text-zinc-400 italic">
@@ -962,7 +974,9 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                         {t.invNoWarehouseData || "No se detectaron pallets con stock en el almacén."}
                                     </p>
                                     <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                                        Carga pallets en la pestaña Diagrama Almacén, o pulsa el botón de abajo para agregar productos de WellSight con stock físico 0.
+                                        {lang === 'en'
+                                            ? 'Add pallets in the Warehouse & Lots tab, or click the button below to add WellSight products with 0 physical stock.'
+                                            : 'Carga pallets en la pestaña Diagrama Almacén, o pulsa el botón de abajo para agregar productos de WellSight con stock físico 0.'}
                                     </p>
                                 </div>
                                 <button
@@ -1069,7 +1083,9 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                                             <div className="flex items-center gap-2">
                                                                 <span className="font-extrabold text-zinc-800 dark:text-zinc-100">{row.name}</span>
                                                                 {row.isLiquid && (
-                                                                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400 font-black uppercase">Líq</span>
+                                                                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400 font-black uppercase">
+                                                                        {lang === 'en' ? 'Liq' : 'Líq'}
+                                                                    </span>
                                                                 )}
                                                             </div>
                                                             <span className="text-[10px] text-zinc-400 font-bold">
@@ -1077,7 +1093,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                                                     ? `${row.palletsCount} ${row.palletsCount === 1 ? 'silo' : 'silos'}`
                                                                     : row.palletsCount > 0
                                                                         ? `${row.palletsCount} ${t.invPalletsCount || "pallets"}`
-                                                                        : 'Sin pallets en almacén'}
+                                                                        : (lang === 'en' ? 'No pallets in warehouse' : 'Sin pallets en almacén')}
                                                                 {row.packageDetailsList?.length > 0 && ` • ${row.packageDetailsList.join(' | ')}`}
                                                             </span>
                                                         </div>
@@ -1141,7 +1157,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                                             <button
                                                                 onClick={() => handleRemoveZeroProduct(row.name)}
                                                                 className="p-1.5 text-zinc-300 hover:text-red-500 rounded-lg transition-colors"
-                                                                title="Quitar producto con físico 0"
+                                                                title={lang === 'en' ? 'Remove 0 physical stock item' : 'Quitar producto con físico 0'}
                                                             >
                                                                 <Icon name="x" size={13} />
                                                             </button>
@@ -1168,13 +1184,13 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                             {/* Botón limpiar valores de WellSight */}
                             <button
                                 onClick={() => {
-                                    if (window.confirm("¿Limpiar todos los valores ingresados de WellSight para este conteo?")) {
+                                    if (window.confirm(lang === 'en' ? 'Clear all entered WellSight values for this count?' : '¿Limpiar todos los valores ingresados de WellSight para este conteo?')) {
                                         setWsStockMap({});
                                     }
                                 }}
                                 className="px-3 py-2 text-zinc-400 hover:text-red-600 text-[10px] font-bold uppercase transition-colors"
                             >
-                                Limpiar WellSight
+                                {lang === 'en' ? 'Clear WellSight' : 'Limpiar WellSight'}
                             </button>
                         </div>
 
@@ -1247,9 +1263,13 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                         </th>
                                         <th className="pb-2 px-3 text-center w-28">{t.invTablePackUnit}</th>
                                         <th className="pb-2 px-3 text-center w-36">
-                                            {manualMode === 'kgl' ? "Físico (kg/L)" : "Cant. Unidades"}
+                                            {manualMode === 'kgl'
+                                                ? (lang === 'en' ? 'Physical (kg/L)' : 'Físico (kg/L)')
+                                                : (lang === 'en' ? 'Unit Count' : 'Cant. Unidades')}
                                         </th>
-                                        <th className="pb-2 px-3 text-center w-32">Físico Total (kg/L)</th>
+                                        <th className="pb-2 px-3 text-center w-32">
+                                            {lang === 'en' ? 'Total Physical (kg/L)' : 'Físico Total (kg/L)'}
+                                        </th>
                                         <th className="pb-2 px-3 text-center w-40">{t.invTableWSStock}</th>
                                         <th className="pb-2 px-3 text-center w-32">{t.invTableDiffWeight}</th>
                                         <th className="pb-2 px-3 text-center w-28">{t.invTableDiffPack}</th>
@@ -1433,9 +1453,11 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                         <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
                             <div>
                                 <h3 className="text-base font-black uppercase tracking-tight text-zinc-900 dark:text-white">
-                                    Agregar Producto a Conciliar
+                                    {lang === 'en' ? 'Add Product to Reconcile' : 'Agregar Producto a Conciliar'}
                                 </h3>
-                                <p className="text-[10px] font-bold text-zinc-400 uppercase">Stock Físico en Almacén = 0 kg/L</p>
+                                <p className="text-[10px] font-bold text-zinc-400 uppercase">
+                                    {lang === 'en' ? 'Physical Warehouse Stock = 0 kg/L' : 'Stock Físico en Almacén = 0 kg/L'}
+                                </p>
                             </div>
                             <button onClick={() => setShowAddZeroModal(false)} className="text-zinc-400 hover:text-zinc-700">
                                 <Icon name="x" size={16} />
@@ -1443,7 +1465,9 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                         </div>
 
                         <div className="space-y-3">
-                            <label className="text-[10px] font-black uppercase text-zinc-400 tracking-wider">Selecciona el Producto</label>
+                            <label className="text-[10px] font-black uppercase text-zinc-400 tracking-wider">
+                                {lang === 'en' ? 'Select Product' : 'Selecciona el Producto'}
+                            </label>
                             <div className="max-h-60 overflow-y-auto custom-scrollbar divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl">
                                 {sortedProducts.map(p => (
                                     <button
@@ -1463,7 +1487,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                 onClick={() => setShowAddZeroModal(false)}
                                 className="px-4 py-2 bg-zinc-100 dark:bg-slate-800 text-zinc-600 dark:text-zinc-300 rounded-xl text-xs font-bold"
                             >
-                                Cancelar
+                                {t.invCancel || (lang === 'en' ? 'Cancel' : 'Cancelar')}
                             </button>
                         </div>
                     </div>
@@ -1535,7 +1559,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                     value={newProduct.name}
                                     onChange={e => setNewProduct({ ...newProduct, name: e.target.value })}
                                     className="w-full bg-white dark:bg-slate-800 border-2 border-zinc-200 dark:border-zinc-700 rounded-xl p-2.5 text-sm font-bold outline-none"
-                                    placeholder="Ej: GELTONE II"
+                                    placeholder={lang === 'en' ? 'e.g. GELTONE II' : 'Ej: GELTONE II'}
                                     autoFocus
                                 />
                             </div>

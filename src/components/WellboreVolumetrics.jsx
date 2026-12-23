@@ -214,7 +214,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
               {t.volWellParams}
             </h4>
             <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-              {isMetric ? 'Métrico / In' : 'Field / In'}
+              {isMetric ? (lang === 'en' ? 'Metric / In' : 'Métrico / In') : 'Field / In'}
             </span>
           </div>
 
