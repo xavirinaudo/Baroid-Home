@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import Icon from '../../Icon';
 import PalletCell from './PalletCell';
+import BariteSilosPanel from './BariteSilosPanel';
 import PrintSheetModal from './PrintSheetModal';
 import { formatQty } from '../../../utils/decimalUtils';
 import { isTypingTarget, useEscapeStack } from '../../../utils/keyboardNavigation';
@@ -36,12 +37,14 @@ const WarehouseMapView = ({
   onPastePallet,
   onQuickDepletePallet,
   onMoveOrSwapPallet,
+  onSaveBariteSilos,
   onJumpToLotTrace,
   onToast,
   lang = 'es'
 }) => {
   const tw = useWarehouseI18n(lang);
   const jsonInputRef = useRef(null);
+  const optionsMenuRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState(initialFilterText || '');
   const [activeFilter, setActiveFilter] = useState(null); // { type: 'partial'|'product'|'lot', value }
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -51,11 +54,24 @@ const WarehouseMapView = ({
   const [focusedCoord, setFocusedCoord] = useState(null); // { zone, rIdx, cIdx }
   const [draggedPallet, setDraggedPallet] = useState(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [showOptionsMenu, setShowOptionsMenu] = useState(false);
+
+  useEffect(() => {
+    if (!showOptionsMenu) return;
+    const onDocClick = (e) => {
+      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target)) {
+        setShowOptionsMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [showOptionsMenu]);
 
   useEscapeStack(
-    Boolean(copiedPallet || selectedPalletId || activeFilter),
+    Boolean(showOptionsMenu || copiedPallet || selectedPalletId || activeFilter),
     () => {
-      if (copiedPallet) setCopiedPallet(null);
+      if (showOptionsMenu) setShowOptionsMenu(false);
+      else if (copiedPallet) setCopiedPallet(null);
       else if (selectedPalletId) setSelectedPalletId(null);
       else if (activeFilter) setActiveFilter(null);
     },
@@ -471,6 +487,7 @@ const WarehouseMapView = ({
             <span>{activeFilter?.type === 'partial' ? tw('showingPartialsBtn') : tw('partialsBtn')}</span>
           </button>
 
+          {/* Acciones diarias directas (Ley de Hick: solo las 3 acciones frecuentes visibles) */}
           <button
             type="button"
             onClick={() => setShowPrintModal(true)}
@@ -481,75 +498,90 @@ const WarehouseMapView = ({
             <span>{tw('printSheetBtn')}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
-          >
-            <Icon name="download" size={14} />
-            <span className="hidden sm:inline">CSV</span>
-          </button>
-
-          {/* Cargar JSON (Archivo descargado previo) */}
+          {/* Input oculto para Cargar JSON (siempre montado para que el menú Opciones lo abra sin problemas) */}
           {canEdit && onImportJsonFile && (
-            <>
-              <input
-                ref={jsonInputRef}
-                type="file"
-                accept=".json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) onImportJsonFile(file);
-                  e.target.value = '';
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => jsonInputRef.current?.click()}
-                className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
-                title={tw('loadJsonBtn')}
-              >
-                <Icon name="upload" size={14} className="text-halliburton-red" />
-                <span>{tw('loadJsonBtn')}</span>
-              </button>
-            </>
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept=".json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onImportJsonFile(file);
+                e.target.value = '';
+              }}
+            />
           )}
 
-          {/* Respaldar JSON completo */}
-          {onExportJsonBackup && (
+          {/* Menú compacto "Opciones" para acciones ocasionales (CSV, JSON, Constructor, Permisos) */}
+          <div className="relative" ref={optionsMenuRef}>
             <button
               type="button"
-              onClick={onExportJsonBackup}
-              className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
-              title={tw('backupJsonBtn')}
+              onClick={() => setShowOptionsMenu((v) => !v)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all ${
+                showOptionsMenu
+                  ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900'
+                  : 'bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 border-zinc-200 dark:border-slate-700'
+              }`}
             >
-              <Icon name="download" size={14} className="text-emerald-600 dark:text-emerald-400" />
-              <span className="hidden lg:inline">{tw('backupJsonBtn')}</span>
+              <Icon name="settings" size={14} />
+              <span>{lang === 'es' ? 'Opciones' : 'Options'}</span>
             </button>
-          )}
 
-          {canEditStructure && onOpenBuilder && (
-            <button
-              type="button"
-              onClick={onOpenBuilder}
-              className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
-            >
-              <Icon name="sliders" size={14} className="text-halliburton-red" />
-              <span className="hidden md:inline">{tw('tabBuilder')}</span>
-            </button>
-          )}
-
-          {canEditStructure && onOpenShare && (
-            <button
-              type="button"
-              onClick={onOpenShare}
-              className="flex items-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-black uppercase tracking-wider"
-            >
-              <Icon name="lock" size={14} className="text-halliburton-red" />
-              <span className="hidden md:inline">{tw('sharePermissionsBtn')}</span>
-            </button>
-          )}
+            {showOptionsMenu && (
+              <div className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#151c2c] border border-zinc-200 dark:border-slate-700 shadow-2xl p-1.5 z-40 space-y-0.5">
+                {canEditStructure && onOpenBuilder && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowOptionsMenu(false); onOpenBuilder(); }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-slate-800 text-left text-xs font-black uppercase tracking-wider text-zinc-800 dark:text-slate-200 flex items-center gap-2.5"
+                  >
+                    <Icon name="sliders" size={14} className="text-halliburton-red" />
+                    <span>{tw('tabBuilder')}</span>
+                  </button>
+                )}
+                {canEditStructure && onOpenShare && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowOptionsMenu(false); onOpenShare(); }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-slate-800 text-left text-xs font-black uppercase tracking-wider text-zinc-800 dark:text-slate-200 flex items-center gap-2.5"
+                  >
+                    <Icon name="lock" size={14} className="text-halliburton-red" />
+                    <span>{tw('sharePermissionsBtn')}</span>
+                  </button>
+                )}
+                <div className="my-1 border-t border-zinc-100 dark:border-slate-800" />
+                <button
+                  type="button"
+                  onClick={() => { setShowOptionsMenu(false); handleExportCsv(); }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-slate-800 text-left text-xs font-bold text-zinc-700 dark:text-slate-300 flex items-center gap-2.5"
+                >
+                  <Icon name="download" size={14} className="text-zinc-500" />
+                  <span>{lang === 'es' ? 'Exportar Excel / CSV' : 'Export CSV'}</span>
+                </button>
+                {canEdit && onImportJsonFile && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowOptionsMenu(false); jsonInputRef.current?.click(); }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-slate-800 text-left text-xs font-bold text-zinc-700 dark:text-slate-300 flex items-center gap-2.5"
+                  >
+                    <Icon name="upload" size={14} className="text-halliburton-red" />
+                    <span>{tw('loadJsonBtn')}</span>
+                  </button>
+                )}
+                {onExportJsonBackup && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowOptionsMenu(false); onExportJsonBackup(); }}
+                    className="w-full px-3 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-slate-800 text-left text-xs font-bold text-zinc-700 dark:text-slate-300 flex items-center gap-2.5"
+                  >
+                    <Icon name="download" size={14} className="text-emerald-600 dark:text-emerald-400" />
+                    <span>{tw('backupJsonBtn')}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Zoom */}
           <div className="flex items-center bg-zinc-100 dark:bg-slate-800/80 rounded-xl p-1 border border-zinc-200 dark:border-zinc-700">
@@ -603,14 +635,14 @@ const WarehouseMapView = ({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:flex-initial">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={lang === 'es' ? 'Filtrar producto o lote en mapa...' : 'Filter product or lot on map...'}
-              className="min-h-[38px] pl-3 pr-8 rounded-xl bg-white dark:bg-slate-900 border border-zinc-200 dark:border-slate-700 text-xs font-bold text-zinc-900 dark:text-white w-56"
+              className="min-h-[38px] pl-3 pr-8 rounded-xl bg-white dark:bg-slate-900 border border-zinc-200 dark:border-slate-700 text-xs font-bold text-zinc-900 dark:text-white w-full sm:w-56"
             />
             {searchQuery && (
               <button
@@ -634,10 +666,10 @@ const WarehouseMapView = ({
         </div>
       </div>
 
-      {/* Dock Flotante Inferior vía Portal (siempre fijo al viewport, cero salto visual) */}
+      {/* Dock Flotante Inferior vía Portal (siempre fijo al viewport, cero salto visual y seguro sobre barra móvil) */}
       {typeof document !== 'undefined' && (copiedPallet && canEdit ? (
         createPortal(
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-max max-w-[95vw] px-4 py-3 bg-blue-950/95 text-white border-2 border-blue-400 rounded-2xl flex flex-wrap items-center justify-between gap-3 shadow-2xl backdrop-blur-md">
+          <div className="fixed bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 z-50 w-max max-w-[95vw] px-3.5 sm:px-4 py-2.5 sm:py-3 bg-blue-950/95 text-white border-2 border-blue-400 rounded-2xl flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shadow-2xl backdrop-blur-md">
             <div className="flex items-center gap-2.5 text-xs">
               <div className="w-7 h-7 rounded-xl bg-blue-500 text-white flex items-center justify-center shrink-0">
                 <Icon name="copy" size={14} />
@@ -668,7 +700,7 @@ const WarehouseMapView = ({
         )
       ) : selectedPallet ? (
         createPortal(
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-max max-w-[95vw] px-4 py-2.5 rounded-2xl bg-zinc-900/95 text-white flex flex-wrap items-center justify-between gap-3 shadow-2xl border border-zinc-700/80 backdrop-blur-md">
+          <div className="fixed bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 z-50 w-max max-w-[95vw] px-3.5 sm:px-4 py-2.5 rounded-2xl bg-zinc-900/95 text-white flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shadow-2xl border border-zinc-700/80 backdrop-blur-md">
             <div className="text-xs font-bold flex items-center gap-2 flex-wrap">
               <span className="px-2 py-0.5 rounded-md bg-sky-500 text-slate-950 font-mono font-black">
                 {selectedPallet.col_label}{selectedPallet.row_label}
@@ -871,6 +903,14 @@ const WarehouseMapView = ({
         })}
       </div>
 
+      {/* Silos de Barita en Locación (conectado en tiempo real con Conciliación / WellSight) */}
+      <BariteSilosPanel
+        silos={warehouse?.metadata?.barite_silos || []}
+        canEdit={canEdit}
+        onSaveSilos={onSaveBariteSilos}
+        lang={lang}
+      />
+
       {/* Resumen de Lotes y Productos debajo del mapa — Agrupado Jerárquicamente (Producto -> Lotes) */}
       <div className="bg-white dark:bg-[#151c2c] p-5 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm space-y-4 w-full">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-slate-800">
@@ -1034,13 +1074,14 @@ const WarehouseMapView = ({
         )}
       </div>
 
-      {/* Modal Vista Preliminar A4 Horizontal (1 sola hoja para conteo físico) */}
+      {/* Modal Vista Preliminar A4 Horizontal (1 sola hoja para conteo físico + Silos de Barita) */}
       <PrintSheetModal
         isOpen={showPrintModal}
         onClose={() => setShowPrintModal(false)}
         warehouse={warehouse}
         sector={activeSector}
         pallets={sectorPallets}
+        bariteSilos={warehouse?.metadata?.barite_silos || []}
         catalog={catalog}
         stats={stats}
         lang={lang}

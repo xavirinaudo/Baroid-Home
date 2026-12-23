@@ -172,6 +172,26 @@ const ReceptionModal = ({
     return roundQty(Number(directQty) || 0, 2);
   }, [entryMode, packageCount, unitWeight, directQty]);
 
+  // Protección "Dedo Gordo" (Factor 3x o 0.1x vs pallet estándar)
+  const fatFingerWarn = useMemo(() => {
+    if (totalQty <= 0) return null;
+    const rawNom = Number(selectedProduct?.nominal_pallet_qty || selectedProduct?.nominalPallet || 0);
+    const isBarablok = String(selectedProduct?.name || '').toUpperCase().includes('BARABLOK');
+    const nominal = isBarablok && Number(unitWeight) === 25 && (!rawNom || rawNom === 1250) ? 1125 : rawNom;
+    if (!nominal || nominal <= 0) return null;
+
+    if (totalQty >= nominal * 3) {
+      const div10Pkg = entryMode === 'packages' ? Math.round((Number(packageCount) || 0) / 10) : null;
+      const div10Direct = entryMode === 'direct' ? roundQty(totalQty / 10, 2) : null;
+      const canSuggestDiv10 = totalQty / 10 >= nominal * 0.25 && totalQty / 10 <= nominal * 2;
+      return { kind: 'high', nominal, canSuggestDiv10, div10Pkg, div10Direct };
+    }
+    if (nominal >= 200 && totalQty <= nominal * 0.1) {
+      return { kind: 'low', nominal, canSuggestDiv10: false };
+    }
+    return null;
+  }, [totalQty, selectedProduct, unitWeight, entryMode, packageCount]);
+
   const lotAnalysis = useMemo(() => {
     if (!lotInput.trim()) return { similarSameProduct: null };
     const prodName = isCustom ? customName : selectedProduct?.name;
@@ -495,6 +515,37 @@ const ReceptionModal = ({
               <span className="text-sm font-black text-halliburton-red ml-1">{activeUnit}</span>
             </div>
           </div>
+
+          {fatFingerWarn && (
+            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-400 flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-amber-800 dark:text-amber-200">
+                {fatFingerWarn.kind === 'high'
+                  ? (lang === 'es'
+                      ? `⚠ Cantidad muy alta (estándar: ${formatQty(fatFingerWarn.nominal, lang)} ${activeUnit}). Verificá si hay un cero de más.`
+                      : `⚠ Very high quantity (standard: ${formatQty(fatFingerWarn.nominal, lang)} ${activeUnit}). Check for extra zero.`)
+                  : (lang === 'es'
+                      ? `⚠ Cantidad muy baja (estándar: ${formatQty(fatFingerWarn.nominal, lang)} ${activeUnit}). Verificá si falta un cero.`
+                      : `⚠ Very low quantity (standard: ${formatQty(fatFingerWarn.nominal, lang)} ${activeUnit}). Check for missing zero.`)}
+              </span>
+              {fatFingerWarn.canSuggestDiv10 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (entryMode === 'packages' && fatFingerWarn.div10Pkg > 0) {
+                      setPackageCount(fatFingerWarn.div10Pkg);
+                    } else if (entryMode === 'direct' && fatFingerWarn.div10Direct > 0) {
+                      setDirectQty(fatFingerWarn.div10Direct);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-black uppercase shrink-0"
+                >
+                  {lang === 'es'
+                    ? `Usar ${entryMode === 'packages' ? fatFingerWarn.div10Pkg : formatQty(fatFingerWarn.div10Direct, lang)}`
+                    : `Use ${entryMode === 'packages' ? fatFingerWarn.div10Pkg : formatQty(fatFingerWarn.div10Direct, lang)}`}
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex gap-2.5 pt-1">
             <button

@@ -765,4 +765,14 @@ export const importLocalPalletsToCloud = async ({ warehouseId, sector, catalog, 
   });
 };
 
+export const saveWarehouseBariteSilosCloud = async (warehouseId, silos) => {
+  assertSupabase();
+  const { data, error } = await supabase.rpc('save_warehouse_barite_silos', {
+    p_warehouse_id: warehouseId,
+    p_silos: Array.isArray(silos) ? silos : []
+  });
+  if (error) throw error;
+  return data;
+};
+
 export { OFFICIAL_BAROID_CATALOG };

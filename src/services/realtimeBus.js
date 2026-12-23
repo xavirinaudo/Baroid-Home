@@ -147,6 +147,12 @@ export class WarehouseRealtimeManager {
 
     ch.on(
       'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'warehouses', filter: `id=eq.${warehouseId}` },
+      (payload) => fanoutPgEvent('warehouses', payload)
+    );
+
+    ch.on(
+      'postgres_changes',
       { event: '*', schema: 'public', table: 'warehouse_members', filter: `warehouse_id=eq.${warehouseId}` },
       (payload) => fanoutPgEvent('warehouse_members', payload)
     );

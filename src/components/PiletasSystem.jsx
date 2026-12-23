@@ -2,15 +2,17 @@ import React, { useState, useEffect } from 'react';
 import Icon from './Icon';
 import { translations, defaultSpanishNames } from '../data/translations';
 
-const PiletasSystem = ({ isEditing, lang }) => {
+const PiletasSystem = ({ isEditing, lang, unitMode: externalUnitMode, setUnitMode: externalSetUnitMode }) => {
     const t = translations[lang || 'es'] || translations.es;
-    const [unitMode, setUnitMode] = useState(() => {
+    const [internalUnitMode, setInternalUnitMode] = useState(() => {
         try {
             return localStorage.getItem('baroid_preferred_unit_mode') || 'metric';
         } catch (e) {
             return 'metric';
         }
     });
+    const unitMode = externalUnitMode || internalUnitMode;
+    const setUnitMode = externalSetUnitMode || setInternalUnitMode;
 
     useEffect(() => {
         try {

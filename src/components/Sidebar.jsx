@@ -10,31 +10,43 @@ const Sidebar = ({
   setSearchQuery,
   isEditing,
   setIsEditing,
-  darkMode,
-  setDarkMode,
   resetToDefaults,
   resetSectorsOnly,
   exportData,
   importData,
   fileInputRef,
   searchInputRef,
-  notes,
-  setNotes,
   favorites,
+  favCalculators = [],
+  sidebarCollapsed = false,
+  setSidebarCollapsed,
   deleteItem,
   setShowModal,
   setModalData,
-  cardSize,
-  setCardSize,
   isMobileSidebarOpen,
   setIsMobileSidebarOpen,
   lang
 }) => {
   const t = translations[lang] || translations['es'];
+  const totalFavs = (favorites?.length || 0) + (favCalculators?.length || 0);
+  const collapsed = Boolean(sidebarCollapsed);
+
+  const navBtnClass = (isActive) =>
+    `w-full flex items-center ${collapsed ? 'lg:justify-center lg:px-0' : ''} gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${
+      isActive ? 'sidebar-item-active shadow-md' : 'text-zinc-600 dark:text-zinc-400'
+    }`;
+
   return (
-    <aside className={`fixed inset-y-0 left-0 z-50 lg:relative lg:translate-x-0 w-[260px] sidebar-bg h-screen flex flex-col transition-transform duration-300 ease-in-out shrink-0 ${isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-      <div className="p-4 px-5 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+    <aside
+      className={`fixed inset-y-0 left-0 z-50 lg:relative lg:translate-x-0 w-[260px] ${
+        collapsed ? 'lg:w-[74px]' : 'lg:w-[260px]'
+      } sidebar-bg h-screen flex flex-col transition-all duration-200 ease-in-out shrink-0 ${
+        isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+      }`}
+    >
+      {/* Logo + Collapse Toggle */}
+      <div className={`p-4 ${collapsed ? 'lg:px-3 lg:justify-center' : 'px-5 justify-between'} flex items-center gap-2`}>
+        <div className={`flex items-center gap-3 overflow-hidden ${collapsed ? 'lg:hidden' : ''}`}>
           <div className="w-10 h-10 bg-halliburton-red rounded-xl flex items-center justify-center shadow-md shadow-red-900/30 shrink-0">
             <Icon name="activity" size={20} className="text-white" />
           </div>
@@ -43,100 +55,171 @@ const Sidebar = ({
             <span className="text-[8.5px] font-bold text-halliburton-red uppercase tracking-[0.25em] truncate block">Field Operations</span>
           </div>
         </div>
+
+        {/* Desktop Collapse / Expand Button */}
+        {setSidebarCollapsed && (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            className={`hidden lg:flex items-center justify-center rounded-xl transition-all shrink-0 ${
+              collapsed
+                ? 'w-11 h-11 bg-halliburton-red text-white shadow-md hover:bg-red-700'
+                : 'p-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-500 dark:text-slate-300'
+            }`}
+            title={
+              collapsed
+                ? (lang === 'es' ? 'Expandir barra lateral' : 'Expand sidebar')
+                : (lang === 'es' ? 'Plegar barra lateral' : 'Collapse sidebar')
+            }
+          >
+            <Icon name={collapsed ? 'panel-left-open' : 'panel-left-close'} size={17} />
+          </button>
+        )}
+
         <button
           onClick={() => setIsMobileSidebarOpen(false)}
-          className="lg:hidden p-1.5 text-zinc-400 hover:text-halliburton-red transition-colors"
-          title={lang === 'es' ? "Cerrar Menú" : "Close Menu"}
+          className="lg:hidden p-1.5 text-zinc-400 hover:text-halliburton-red transition-colors ml-auto"
+          title={lang === 'es' ? 'Cerrar Menú' : 'Close Menu'}
         >
           <Icon name="x" size={18} />
         </button>
       </div>
 
-      <div className="px-3.5 mb-3.5 group">
-        <div className="relative">
+      {/* Buscador Universal (Colapsado: ícono que expande y enfoca) */}
+      <div className={`mb-3.5 group ${collapsed ? 'px-3.5 lg:px-3' : 'px-3.5'}`}>
+        {collapsed && (
+          <button
+            type="button"
+            onClick={() => {
+              if (setSidebarCollapsed) setSidebarCollapsed(false);
+              setTimeout(() => searchInputRef.current?.focus(), 120);
+            }}
+            className="hidden lg:flex w-full h-10 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-500 hover:text-halliburton-red items-center justify-center transition-colors"
+            title={t.searchPlaceholder}
+          >
+            <Icon name="search" size={17} />
+          </button>
+        )}
+        <div className={`relative ${collapsed ? 'lg:hidden' : ''}`}>
           <input
             ref={searchInputRef}
             type="text"
             placeholder={t.searchPlaceholder}
-            className="w-full bg-zinc-50 dark:bg-slate-900 border-2 border-zinc-100 dark:border-zinc-800 rounded-xl py-2.5 pl-9 pr-3 text-xs font-black uppercase tracking-wider placeholder-zinc-400 focus:border-halliburton-red outline-none transition-all shadow-sm group-hover:shadow-md"
+            className="w-full bg-zinc-50 dark:bg-slate-900 border-2 border-zinc-100 dark:border-zinc-800 rounded-xl py-2.5 pl-9 pr-8 text-xs font-bold placeholder-zinc-400 focus:border-halliburton-red outline-none transition-all shadow-sm group-hover:shadow-md text-zinc-800 dark:text-white"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setSearchQuery('');
+                e.currentTarget.blur();
+              }
+            }}
           />
           <Icon name="search" size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 group-focus-within:text-halliburton-red transition-colors" />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-zinc-400 hover:text-halliburton-red transition-colors"
+              title={lang === 'es' ? 'Limpiar búsqueda (Esc)' : 'Clear search (Esc)'}
+            >
+              <Icon name="x" size={14} />
+            </button>
+          )}
         </div>
       </div>
 
+      {/* Menú Principal */}
       <div className="flex-1 overflow-y-auto custom-scrollbar px-3 space-y-1 pb-8">
         <button
           onClick={() => { setActiveSector('favorites'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${activeSector === 'favorites' && !searchQuery ? 'sidebar-item-active shadow-md' : 'text-zinc-600 dark:text-zinc-400'}`}
+          className={`${navBtnClass(activeSector === 'favorites' && !searchQuery)} relative`}
+          title={t.favorites}
         >
-          <Icon name="heart" size={17} />
-          <span className="truncate">{t.favorites}</span>
-          {favorites.length > 0 && (
-            <span className="ml-auto bg-zinc-100 dark:bg-slate-800 text-[9.5px] px-1.5 py-0.5 rounded-full font-black">
-              {favorites.length}
+          <Icon name="heart" size={17} className="shrink-0" />
+          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{t.favorites}</span>
+          {totalFavs > 0 && (
+            <span
+              className={`${
+                collapsed
+                  ? 'lg:absolute lg:top-1 lg:right-1 lg:px-1 lg:py-0 lg:text-[8px]'
+                  : 'ml-auto px-1.5 py-0.5 text-[9.5px]'
+              } bg-zinc-100 dark:bg-slate-800 text-zinc-700 dark:text-zinc-200 rounded-full font-black`}
+            >
+              {totalFavs}
             </span>
           )}
         </button>
 
-        <div className="my-3 px-3">
+        <div className={`my-3 px-3 ${collapsed ? 'lg:hidden' : ''}`}>
           <span className="text-[9.5px] font-black text-zinc-400 uppercase tracking-[0.2em]">{t.calculationsAndOps}</span>
         </div>
+        {collapsed && <div className="hidden lg:block h-[1px] bg-zinc-100 dark:bg-zinc-800 my-2 mx-2" />}
 
         <button
           onClick={() => { setActiveSector('calculator'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${activeSector === 'calculator' && !searchQuery ? 'sidebar-item-active shadow-md' : 'text-zinc-600 dark:text-zinc-400'}`}
+          className={navBtnClass(activeSector === 'calculator' && !searchQuery)}
+          title={t.fluidCalculator}
         >
-          <Icon name="calculator" size={17} />
-          <span className="truncate">{t.fluidCalculator}</span>
+          <Icon name="calculator" size={17} className="shrink-0" />
+          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{t.fluidCalculator}</span>
         </button>
 
         <button
           onClick={() => { setActiveSector('formulation'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${activeSector === 'formulation' && !searchQuery ? 'sidebar-item-active shadow-md' : 'text-zinc-600 dark:text-zinc-400'}`}
+          className={navBtnClass(activeSector === 'formulation' && !searchQuery)}
+          title={t.tabFormulation}
         >
-          <Icon name="beaker" size={17} />
-          <span className="truncate">{t.tabFormulation}</span>
+          <Icon name="beaker" size={17} className="shrink-0" />
+          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{t.tabFormulation}</span>
         </button>
 
         <button
           onClick={() => { setActiveSector('inventory'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${activeSector === 'inventory' && !searchQuery ? 'sidebar-item-active shadow-md' : 'text-zinc-600 dark:text-zinc-400'}`}
+          className={navBtnClass(activeSector === 'inventory' && !searchQuery)}
+          title={t.inventoryReconciliation}
         >
-          <Icon name="clipboard-check" size={17} />
-          <span className="truncate">{t.inventoryReconciliation}</span>
+          <Icon name="clipboard-check" size={17} className="shrink-0" />
+          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{t.inventoryReconciliation}</span>
         </button>
 
         <button
           onClick={() => { setActiveSector('piletas'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${activeSector === 'piletas' && !searchQuery ? 'sidebar-item-active shadow-md' : 'text-zinc-600 dark:text-zinc-400'}`}
+          className={navBtnClass(activeSector === 'piletas' && !searchQuery)}
+          title={t.mudPitSystem}
         >
-          <Icon name="layout" size={17} />
-          <span className="truncate">{t.mudPitSystem}</span>
+          <Icon name="layout" size={17} className="shrink-0" />
+          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{t.mudPitSystem}</span>
         </button>
 
         <button
           onClick={() => { setActiveSector('warehouse'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${activeSector === 'warehouse' && !searchQuery ? 'sidebar-item-active shadow-md' : 'text-zinc-600 dark:text-zinc-400'}`}
+          className={navBtnClass(activeSector === 'warehouse' && !searchQuery)}
+          title={t.warehouseLotsTitle || (lang === 'es' ? 'Almacén y Lotes' : 'Warehouse & Lots')}
         >
-          <Icon name="package" size={17} />
-          <span className="truncate">{t.warehouseLotsTitle || (lang === 'es' ? 'Almacén y Lotes LMP' : 'LMP Warehouse & Lots')}</span>
+          <Icon name="package" size={17} className="shrink-0" />
+          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{t.warehouseLotsTitle || (lang === 'es' ? 'Almacén y Lotes' : 'Warehouse & Lots')}</span>
         </button>
 
         <div className="h-[1px] bg-zinc-100 dark:bg-zinc-800 my-3 mx-3"></div>
-        <p className="text-[9.5px] text-zinc-400 font-black uppercase tracking-[0.2em] ml-3 mb-1.5">{t.sectors}</p>
-        
-        {sectors.map(sec => (
+        <p className={`text-[9.5px] text-zinc-400 font-black uppercase tracking-[0.2em] ml-3 mb-1.5 ${collapsed ? 'lg:hidden' : ''}`}>{t.sectors}</p>
+
+        {sectors.map((sec) => (
           <div key={sec.id} className="group relative">
             <button
               onClick={() => { setActiveSector(sec.id); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all hover:bg-zinc-50 dark:hover:bg-slate-800/50 ${activeSector === sec.id && !searchQuery ? 'sidebar-item-active' : 'text-zinc-600 dark:text-zinc-400'}`}
+              className={navBtnClass(activeSector === sec.id && !searchQuery)}
+              title={sec.name}
             >
-              <Icon name={sec.icon} size={17} style={{ color: (activeSector === sec.id && !searchQuery) ? '#CC0000' : '#8E979D' }} />
-              <span className="truncate">{sec.name}</span>
+              <Icon
+                name={sec.icon}
+                size={17}
+                className="shrink-0"
+                style={{ color: activeSector === sec.id && !searchQuery ? '#FFFFFF' : '#8E979D' }}
+              />
+              <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{sec.name}</span>
             </button>
-            {isEditing && (
+            {isEditing && !collapsed && (
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1 opacity-0 group-hover:opacity-100 scale-90">
                 <button
                   onClick={() => { setModalData({ type: 'sector', id: sec.id, name: sec.name, icon: sec.icon }); setShowModal('edit-item'); }}
@@ -156,14 +239,19 @@ const Sidebar = ({
         ))}
       </div>
 
-      <div className="p-4 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5 bg-white dark:bg-transparent">
+      {/* Footer Admin */}
+      <div className={`border-t border-zinc-100 dark:border-zinc-800 space-y-2.5 bg-white dark:bg-transparent ${collapsed ? 'p-3' : 'p-4'}`}>
         <button
           onClick={() => setIsEditing(!isEditing)}
-          className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${isEditing ? 'bg-halliburton-red text-white' : 'bg-zinc-100 dark:bg-slate-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-slate-700'}`}
+          className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+            isEditing ? 'bg-halliburton-red text-white' : 'bg-zinc-100 dark:bg-slate-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-slate-700'
+          }`}
+          title={isEditing ? t.finish : t.manageApp}
         >
-          <Icon name={isEditing ? "check" : "settings"} size={14} /> {isEditing ? t.finish : t.manageApp}
+          <Icon name={isEditing ? 'check' : 'settings'} size={14} />
+          <span className={collapsed ? 'lg:hidden' : ''}>{isEditing ? t.finish : t.manageApp}</span>
         </button>
-        {isEditing && (
+        {isEditing && !collapsed && (
           <>
             <button
               onClick={exportData}

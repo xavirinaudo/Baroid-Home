@@ -465,7 +465,7 @@ const TripSheetMonitor = ({ lang = 'es', unitMode = 'metric' }) => {
       </div>
 
       {/* Main Table: Trip Sheet Rows */}
-      <div className="bg-white dark:bg-slate-800/40 p-6 lg:p-8 rounded-[3.5rem] card-shadow border border-zinc-200 dark:border-zinc-800/50 space-y-4">
+      <div className="bg-white dark:bg-slate-800/40 p-4 sm:p-6 lg:p-7 rounded-3xl card-shadow border border-zinc-200 dark:border-zinc-800/50 space-y-4">
         <div className="flex items-center justify-between">
           <h4 className="text-[13px] font-black text-zinc-900 dark:text-white uppercase tracking-widest italic flex items-center gap-2">
             <Icon name="table" size={16} className="text-halliburton-red" />

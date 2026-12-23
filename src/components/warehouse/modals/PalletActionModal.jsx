@@ -83,6 +83,19 @@ const PalletActionModal = ({
 
   const isNegative = preview.after < 0;
 
+  // Protección "Dedo Gordo" al cargar cantidad que queda (ej. tipear 300 bolsas en vez de 30)
+  const fatFingerWarn = useMemo(() => {
+    if (actionTab !== 'recount' || !preview.hasVal || preview.after <= 0) return null;
+    const baseRef = Math.max(currentQty, Number(pallet?.nominal_qty || 0), defaultUw * 10);
+    if (baseRef > 0 && preview.after >= baseRef * 2.5) {
+      const rawNum = Number(inputMode === 'packages' ? packagesInput : directInput);
+      const div10 = Number.isFinite(rawNum) ? roundQty(rawNum / 10, 2) : 0;
+      const canSuggest = div10 > 0 && (inputMode === 'packages' ? div10 * unitWeight : div10) <= baseRef * 1.5;
+      return { div10, canSuggest };
+    }
+    return null;
+  }, [actionTab, preview, currentQty, pallet?.nominal_qty, defaultUw, inputMode, packagesInput, directInput, unitWeight]);
+
   if (!isOpen || !pallet) return null;
 
   const executeConfirm = async (forceZero = false) => {
@@ -323,6 +336,28 @@ const PalletActionModal = ({
               </span>
             </div>
           </div>
+
+          {fatFingerWarn && (
+            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-400 flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-amber-800 dark:text-amber-200">
+                {lang === 'es'
+                  ? `⚠ Supera ampliamente el stock actual (${formatQty(currentQty, lang)} ${unit}). ¿Un cero de más?`
+                  : `⚠ Far exceeds current stock (${formatQty(currentQty, lang)} ${unit}). Extra zero?`}
+              </span>
+              {fatFingerWarn.canSuggest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (inputMode === 'packages') setPackagesInput(fatFingerWarn.div10);
+                    else setDirectInput(fatFingerWarn.div10);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-black uppercase shrink-0"
+                >
+                  {lang === 'es' ? `Usar ${fatFingerWarn.div10}` : `Use ${fatFingerWarn.div10}`}
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
             {canEdit && (

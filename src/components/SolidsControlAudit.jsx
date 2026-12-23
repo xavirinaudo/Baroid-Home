@@ -85,7 +85,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-fade-in" data-form-container>
       {/* Left Column: Form & Equipment Selection (5 cols) */}
-      <div className="lg:col-span-5 bg-white dark:bg-slate-800/40 p-8 lg:p-10 rounded-[3.5rem] card-shadow border border-zinc-200 dark:border-zinc-800/50 space-y-6">
+      <div className="lg:col-span-5 bg-white dark:bg-slate-800/40 p-4 sm:p-6 lg:p-7 rounded-3xl card-shadow border border-zinc-200 dark:border-zinc-800/50 space-y-6">
         <div>
           <span className="text-[10px] font-black uppercase tracking-[0.25em] text-zinc-400 block mb-1">
             {t.solidsAuditTitle}
@@ -219,7 +219,7 @@ const SolidsControlAudit = ({ lang = 'es', unitMode = 'metric' }) => {
       {/* Right Column: KPI Metrics, Gauges & Diagnostic (7 cols) */}
       <div className="lg:col-span-7 space-y-6">
         {/* Main Efficiency Highlight Card with Luminous Executive Gradient */}
-        <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-zinc-950 rounded-[3.5rem] p-8 lg:p-10 text-white border border-slate-700/60 shadow-2xl relative overflow-hidden flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-zinc-950 rounded-3xl p-5 sm:p-7 text-white border border-slate-700/60 shadow-2xl relative overflow-hidden flex flex-col justify-between">
           {/* Subtle Ambient Radial Glow */}
           <div className="absolute -top-24 -right-24 w-64 h-64 bg-red-600/10 rounded-full blur-3xl pointer-events-none"></div>
 

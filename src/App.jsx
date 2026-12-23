@@ -95,8 +95,30 @@ const App = () => {
             return INITIAL_DATA_REFINED;
         }
     });
-    const [activeSector, setActiveSector] = useState(sectors[0]?.id || 'sec_hr');
+    const [activeSector, setActiveSector] = useState(() => {
+        try {
+            const savedSec = localStorage.getItem('baroid_active_sector_v1');
+            const builtIns = ['favorites', 'calculator', 'formulation', 'inventory', 'piletas', 'warehouse'];
+            if (savedSec && (builtIns.includes(savedSec) || sectors.some((s) => s.id === savedSec))) {
+                return savedSec;
+            }
+        } catch (e) {}
+        return sectors[0]?.id || 'sec_hr';
+    });
+    const [requestedCalcTab, setRequestedCalcTab] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+        try { return localStorage.getItem('baroid_sidebar_collapsed') === 'true'; } catch (e) { return false; }
+    });
+    const [favCalculators, setFavCalculators] = useState(() => {
+        try {
+            const raw = localStorage.getItem('baroid_fav_calculators_v1');
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    });
     const [isEditing, setIsEditing] = useState(false);
     const [showModal, setShowModal] = useState(null);
     const [modalData, setModalData] = useState({});
@@ -138,7 +160,10 @@ const App = () => {
                 'baroid_calc_tabs_v2',
                 'baroid_card_size',
                 'baroid_dark_mode',
-                'baroid_notes'
+                'baroid_notes',
+                'baroid_active_sector_v1',
+                'baroid_sidebar_collapsed',
+                'baroid_fav_calculators_v1'
             ];
             keysToRemove.forEach(k => localStorage.removeItem(k));
             window.location.reload();
@@ -298,13 +323,36 @@ const App = () => {
 
     useEffect(() => {
         const handleKeyDown = (e) => {
-            if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+            const tag = document.activeElement?.tagName;
+            const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
                 searchInputRef.current?.focus();
+                searchInputRef.current?.select();
+                return;
+            }
+            if (e.key === '/' && !isTyping) {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+                return;
+            }
+            if (e.key === 'Escape' && searchQuery && !showModal) {
+                setSearchQuery('');
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [searchQuery, showModal]);
+
+    // Protección global anti-rueda del mouse en TODOS los <input type="number"> de la app
+    useEffect(() => {
+        const handleGlobalWheel = () => {
+            if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'number') {
+                document.activeElement.blur();
+            }
+        };
+        window.addEventListener('wheel', handleGlobalWheel, { passive: true });
+        return () => window.removeEventListener('wheel', handleGlobalWheel);
     }, []);
 
     useEffect(() => {
@@ -330,6 +378,25 @@ const App = () => {
     useEffect(() => {
         localStorage.setItem('baroid_hub_data_v6', JSON.stringify(sectors));
     }, [sectors]);
+
+    useEffect(() => {
+        try { localStorage.setItem('baroid_active_sector_v1', activeSector); } catch (e) {}
+    }, [activeSector]);
+
+    useEffect(() => {
+        try { localStorage.setItem('baroid_sidebar_collapsed', String(sidebarCollapsed)); } catch (e) {}
+    }, [sidebarCollapsed]);
+
+    useEffect(() => {
+        try { localStorage.setItem('baroid_fav_calculators_v1', JSON.stringify(favCalculators)); } catch (e) {}
+    }, [favCalculators]);
+
+    const toggleFavCalculator = (tabId) => {
+        if (!tabId) return;
+        setFavCalculators((prev) =>
+            prev.includes(tabId) ? prev.filter((id) => id !== tabId) : [...prev, tabId]
+        );
+    };
 
     // GA4 section_navigated tracking for main tabs
     useEffect(() => {
@@ -383,14 +450,7 @@ const App = () => {
         }
     }, [activeSector, sectors]);
 
-    useEffect(() => {
-        const handleBeforeUnload = (e) => {
-            e.preventDefault();
-            e.returnValue = '';
-        };
-        window.addEventListener('beforeunload', handleBeforeUnload);
-        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-    }, []);
+    // Todos los módulos guardan automáticamente en localStorage / IndexedDB / Supabase sin aviso molesto al cerrar pestaña
 
     const exportData = () => {
         const backup = {};
@@ -591,18 +651,30 @@ const App = () => {
         }
 
         if (searchQuery && searchQuery.trim() !== '') {
-            const q = searchQuery.toLowerCase();
-            const source = activeSector === 'favorites' ? data : sectors;
-            data = source.map(s => ({
-                ...s,
-                subsectors: (s.subsectors || []).map(sub => ({
-                    ...sub,
-                    links: (sub.links || []).filter(l =>
-                        l.name.toLowerCase().includes(q) ||
-                        sub.name.toLowerCase().includes(q)
-                    )
-                })).filter(sub => sub.links.length > 0)
-            })).filter(s => s.subsectors.length > 0);
+            const q = searchQuery.toLowerCase().trim();
+            data = sectors.map(s => {
+                const secTranslated = translateText(s.name, lang).toLowerCase();
+                return {
+                    ...s,
+                    subsectors: (s.subsectors || []).map(sub => {
+                        const subTranslated = translateText(sub.name, lang).toLowerCase();
+                        return {
+                            ...sub,
+                            links: (sub.links || []).filter(l => {
+                                const linkTranslated = translateText(l.name, lang).toLowerCase();
+                                return (
+                                    l.name.toLowerCase().includes(q) ||
+                                    linkTranslated.includes(q) ||
+                                    sub.name.toLowerCase().includes(q) ||
+                                    subTranslated.includes(q) ||
+                                    s.name.toLowerCase().includes(q) ||
+                                    secTranslated.includes(q)
+                                );
+                            })
+                        };
+                    }).filter(sub => sub.links.length > 0)
+                };
+            }).filter(s => s.subsectors.length > 0);
         }
 
         return data.map(s => ({
@@ -646,6 +718,9 @@ const App = () => {
                     notes={notes}
                     setNotes={setNotes}
                     favorites={favoritesList}
+                    favCalculators={favCalculators}
+                    sidebarCollapsed={sidebarCollapsed}
+                    setSidebarCollapsed={setSidebarCollapsed}
                     deleteItem={deleteItem}
                     setShowModal={setShowModal}
                     setModalData={setModalData}
@@ -659,7 +734,13 @@ const App = () => {
                 <MainContent
                     displaySectors={displaySectors}
                     activeSector={activeSector}
+                    setActiveSector={setActiveSector}
                     searchQuery={searchQuery}
+                    setSearchQuery={setSearchQuery}
+                    requestedCalcTab={requestedCalcTab}
+                    setRequestedCalcTab={setRequestedCalcTab}
+                    favCalculators={favCalculators}
+                    toggleFavCalculator={toggleFavCalculator}
                     sectors={sectors}
                     isEditing={isEditing}
                     setShowModal={setShowModal}

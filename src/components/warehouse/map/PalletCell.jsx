@@ -201,7 +201,9 @@ const PalletCell = memo(({
           ? 'border-2 border-dashed border-amber-400 shadow-[inset_0_0_10px_rgba(245,158,11,0.3)]'
           : 'border border-white/25'
       } ${isDimmed ? 'opacity-20 grayscale contrast-75 scale-95' : ''} ${
-        isHighlighted ? 'ring-4 ring-amber-400 ring-offset-2 scale-105 z-30 shadow-2xl' : ''
+        isHighlighted
+          ? 'ring-4 ring-white shadow-[0_0_0_6px_rgba(245,158,11,0.9),0_10px_24px_rgba(0,0,0,0.45)] scale-105 z-30'
+          : ''
       }`}
       title={`${prodName} | Lote: ${lotNum} | ${formatQty(qty, lang)} ${pallet.unit}${isPartial ? ` (${pct}%)` : ''} | Pos: ${colLabel}${rowLabel}`}
     >
@@ -247,6 +249,13 @@ const PalletCell = memo(({
         </button>
       )}
 
+      {/* Indicador de forma + alto contraste cuando el pallet coincide con filtro activo (accesible/sol directo) */}
+      {isHighlighted && (
+        <span className="absolute bottom-1 left-1 w-4 h-4 rounded-full bg-white text-slate-950 border border-amber-500 flex items-center justify-center z-20 shadow pointer-events-none">
+          <Icon name="check" size={10} />
+        </span>
+      )}
+
       {/* Semáforo vencimiento / QC Hold */}
       {expSem.level !== 'none' && expSem.level !== 'green' && (
         <span
@@ -279,8 +288,18 @@ const PalletCell = memo(({
         <span className="text-[11.5px] font-black text-white font-mono tabular-nums tracking-tight drop-shadow">
           {formatQty(qty, lang)} {pallet.unit}
         </span>
-        <span className="text-[9px] font-black text-amber-200 font-mono tracking-tight drop-shadow truncate max-w-[95%]">
-          L: {lotNum}
+        <span
+          className={`${
+            String(lotNum).length <= 7
+              ? 'text-[11px]'
+              : String(lotNum).length <= 10
+                ? 'text-[10px]'
+                : String(lotNum).length <= 13
+                  ? 'text-[9.5px]'
+                  : 'text-[8.5px]'
+          } font-black text-amber-200 bg-black/25 px-1.5 py-[1px] rounded font-mono tracking-tight drop-shadow truncate max-w-[96%]`}
+        >
+          {lotNum}
         </span>
         {isPartial && (
           <span className="bg-amber-500 text-slate-950 text-[7.5px] font-black px-1 py-0.5 rounded uppercase tracking-wider shadow-sm">

@@ -5,8 +5,9 @@ import WellboreVolumetrics from './WellboreVolumetrics';
 import TripSheetMonitor from './TripSheetMonitor';
 import SolidsControlAudit from './SolidsControlAudit';
 
-const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
+const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubTab, onConsumeRequestedSubTab, favCalculators = [], toggleFavCalculator }) => {
   const t = translations[lang] || translations['es'];
+  const [copiedSummary, setCopiedSummary] = useState(false);
 
   const getTabLabel = (tabId) => {
     switch (tabId) {
@@ -51,6 +52,14 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
       localStorage.setItem('baroid_fluid_calc_active_subtab_v2', activeSubTab);
     } catch (e) {}
   }, [activeSubTab]);
+
+  // Navegación directa desde el Buscador Universal
+  useEffect(() => {
+    if (requestedSubTab) {
+      setActiveSubTab(requestedSubTab);
+      if (onConsumeRequestedSubTab) onConsumeRequestedSubTab();
+    }
+  }, [requestedSubTab, onConsumeRequestedSubTab]);
 
 
   // Engineering State
@@ -1582,28 +1591,131 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
     activeSubTab, eng, barite, mix, slug, owr, fit, titration, lgs, lgsRetort, wpsAdj, rheo, rheoReadings, rheoInputMode, mixTargetDens, mixBariteSg
   ]);
 
+  // Navegación rápida Enter -> siguiente casilla dentro de cualquier calculadora
+  const handleCalcKeyDown = (e) => {
+    if (e.key !== 'Enter') return;
+    const target = e.target;
+    if (!target || target.tagName !== 'INPUT' || target.type === 'checkbox' || target.type === 'radio') return;
+    const container = e.currentTarget;
+    const inputs = Array.from(container.querySelectorAll('input:not([disabled]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"])')).filter(
+      (el) => el.offsetParent !== null
+    );
+    const idx = inputs.indexOf(target);
+    if (idx === -1) return;
+    const nextIdx = e.shiftKey ? idx - 1 : idx + 1;
+    if (nextIdx >= 0 && nextIdx < inputs.length) {
+      e.preventDefault();
+      inputs[nextIdx].focus();
+      if (typeof inputs[nextIdx].select === 'function') inputs[nextIdx].select();
+    }
+  };
+
+  const handleCalcFocus = (e) => {
+    const target = e.target;
+    if (target && target.tagName === 'INPUT' && (target.type === 'number' || target.type === 'text') && typeof target.select === 'function') {
+      target.select();
+    }
+  };
+
+  const handleResetActiveCalc = () => {
+    if (activeSubTab === 'eng') setEng({ dens: '', depth: '', diam: '' });
+    else if (activeSubTab === 'barite') setBarite({ vol: '', d1: '', d2: '', sg: '4.2' });
+    else if (activeSubTab === 'mixing') { setMix([{ vol: '', dens: '' }, { vol: '', dens: '' }, { vol: '', dens: '' }]); setMixTargetDens(''); }
+    else if (activeSubTab === 'slug') setSlug({ lengthSeca: '', idDP: '', densMud: '', densSlug: '', safetyPressure: '200', valveResist: '', mpdSBP: '', volToPrepare: '' });
+    else if (activeSubTab === 'owr') setOwr({ vOil: '', vWater: '', targetRatio: '80', volCondition: '' });
+    else if (activeSubTab === 'fit') setFit({ targetEMW: '', currentMW: '', shoeTVD: '' });
+    else if (activeSubTab === 'pfmf') setTitration({ pf: '', mf: '', ca: '', pom: '' });
+    else if (activeSubTab === 'lgs') setLgs({ v1: '', c1: '', c2: '', cf: '' });
+    else if (activeSubTab === 'wps_adjust') setWpsAdj((prev) => ({ ...prev, systemVol: '', currentWps: '', desiredWps: '', retortWater: '', retortOil: '', mudWeight: '' }));
+  };
+
+  const canResetActiveCalc = ['eng', 'barite', 'mixing', 'slug', 'owr', 'fit', 'pfmf', 'lgs', 'wps_adjust'].includes(activeSubTab);
+
+  const handleCopyActiveSummary = () => {
+    let lines = [`*BAROID HUB — ${getTabLabel(activeSubTab)}*`];
+    const vUnit = unitMode === 'metric' ? 'm³' : 'bbl';
+    const dUnit = unitMode === 'metric' ? 'g/L' : 'ppg';
+    if (activeSubTab === 'barite') {
+      lines.push(`Vol: ${barite.vol || 0} ${vUnit} | ${barite.d1 || 0} -> ${barite.d2 || 0} ${dUnit}`);
+      lines.push(`Barita: ${getBariteTons()} TN`);
+    } else if (activeSubTab === 'mixing') {
+      const r = getMixingResult();
+      lines.push(`Vol Final: ${r.vol} ${vUnit} | Dens Final: ${r.dens} ${dUnit}`);
+    } else if (activeSubTab === 'eng') {
+      lines.push(`Hidrostática: ${getHydrostatic()} ${unitMode === 'metric' ? 'kg/cm²' : 'psi'}`);
+    } else if (activeSubTab === 'owr') {
+      const r = getOWRResult();
+      if (!r.invalid) lines.push(`OWR Objetivo: ${owr.targetRatio}/${100 - Number(owr.targetRatio || 80)} | Vol Final: ${r.finalVol} ${vUnit}`);
+    } else if (activeSubTab === 'lgs') {
+      const r = getLGSResult();
+      if (!r.invalid) lines.push(`Diluyente V2: ${r.v2} ${vUnit} | Vol Final: ${r.vf} ${vUnit}`);
+    } else if (activeSubTab === 'lgs_retort' && lgsRetortResult && !lgsRetortResult.invalid) {
+      lines.push(`LGS: ${lgsRetortResult.pctLgs?.toFixed(2)}% | HGS: ${lgsRetortResult.pctHgs?.toFixed(2)}% | WPS: ${Math.round(lgsRetortResult.wps || 0).toLocaleString('es-AR')} ppm`);
+    } else if (activeSubTab === 'slug') {
+      const r = getSlugResult();
+      lines.push(`Vol Píldora: ${r.volFinal} ${vUnit}`);
+    } else {
+      lines.push(`Modo: ${unitMode === 'metric' ? 'Métrico (m³/g/L)' : 'Campo (bbl/ppg)'}`);
+    }
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(lines.join('\n')).then(() => {
+        setCopiedSummary(true);
+        setTimeout(() => setCopiedSummary(false), 2000);
+      }).catch(() => {});
+    }
+  };
+
   return (
-    <div className="animate-fade-in space-y-8">
-      {/* Header Calculator */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <div className="p-4 bg-halliburton-red rounded-3xl shadow-lg shadow-red-900/20">
-            <Icon name="calculator" size={32} className="text-white" />
-          </div>
-          <div>
-            <h3 className="text-3xl font-black uppercase italic tracking-tighter text-zinc-800 dark:text-white">{t.engineeringFluids}</h3>
-            <p className="text-[10px] font-black text-zinc-400 uppercase tracking-widest">{t.solutionsFluids}</p>
-          </div>
+    <div className="animate-fade-in space-y-5" onKeyDown={handleCalcKeyDown} onFocus={handleCalcFocus}>
+      {/* Barra compacta unificada (sin doble título redundante) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white dark:bg-[#151c2c] px-3.5 sm:px-4 py-3 rounded-2xl border border-zinc-200 dark:border-slate-800 shadow-sm">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-600 dark:text-slate-300">
+            {getTabLabel(activeSubTab)}
+          </span>
+          {toggleFavCalculator && (
+            <button
+              type="button"
+              onClick={() => toggleFavCalculator(activeSubTab)}
+              className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition-all border ${
+                favCalculators.includes(activeSubTab)
+                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                  : 'bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-600 dark:text-slate-300 border-transparent'
+              }`}
+              title={lang === 'es' ? 'Fijar en Favoritos' : 'Pin to Favorites'}
+            >
+              <Icon name="star" size={12} className={favCalculators.includes(activeSubTab) ? 'text-amber-500 fill-amber-400' : 'text-zinc-400'} />
+              <span className="hidden sm:inline">{favCalculators.includes(activeSubTab) ? (lang === 'es' ? 'Favorita' : 'Starred') : (lang === 'es' ? 'Favorito' : 'Star')}</span>
+            </button>
+          )}
+          {canResetActiveCalc && (
+            <button
+              type="button"
+              onClick={handleResetActiveCalc}
+              className="px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-black uppercase tracking-wider text-zinc-600 dark:text-slate-300 flex items-center gap-1 transition-colors"
+            >
+              <Icon name="rotate-ccw" size={12} />
+              <span>{lang === 'es' ? 'Limpiar' : 'Clear'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopyActiveSummary}
+            className="px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-black uppercase tracking-wider text-zinc-600 dark:text-slate-300 flex items-center gap-1 transition-colors"
+          >
+            <Icon name={copiedSummary ? 'check' : 'copy'} size={12} className={copiedSummary ? 'text-emerald-600' : 'text-halliburton-red'} />
+            <span>{copiedSummary ? (lang === 'es' ? 'Copiado' : 'Copied') : (lang === 'es' ? 'Copiar' : 'Copy')}</span>
+          </button>
         </div>
-        <div className="flex bg-zinc-100 dark:bg-slate-800 p-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-700 self-start">
-          <button onClick={() => setUnitMode('field')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${unitMode === 'field' ? 'bg-halliburton-red text-white shadow-md' : 'text-zinc-500'}`}>{t.unitField}</button>
-          <button onClick={() => setUnitMode('metric')} className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${unitMode === 'metric' ? 'bg-halliburton-red text-white shadow-md' : 'text-zinc-500'}`}>{t.unitMetric}</button>
+        <div className="flex bg-zinc-100 dark:bg-slate-900 p-1 rounded-xl border border-zinc-200 dark:border-slate-700">
+          <button onClick={() => setUnitMode('field')} className={`px-4 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all ${unitMode === 'field' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'}`}>{t.unitField}</button>
+          <button onClick={() => setUnitMode('metric')} className={`px-4 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all ${unitMode === 'metric' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'}`}>{t.unitMetric}</button>
         </div>
       </div>
 
       {/* SubTabs Navigation - 2-Row Responsive Multi-Pill Rack with 100% Visibility */}
-      <div className="bg-slate-50/80 dark:bg-slate-900/40 p-3 sm:p-4 rounded-[2.5rem] border border-zinc-200 dark:border-slate-800 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="bg-slate-50/80 dark:bg-slate-900/40 p-2.5 sm:p-3 rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm">
+        <div className="flex flex-wrap items-center gap-1.5">
           {tabsConfig.map((tab, idx) => (
             <div key={tab.id} className={`relative flex items-center group/tab-item ${(tab.visible || isEditing) ? 'block' : 'hidden'}`}>
               {isEditing && (
@@ -1615,9 +1727,9 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
               )}
               <button
                 onClick={() => setActiveSubTab(tab.id)}
-                className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${!tab.visible ? 'opacity-40 border-dashed bg-transparent' : ''} ${
+                className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-[10.5px] sm:text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${!tab.visible ? 'opacity-40 border-dashed bg-transparent' : ''} ${
                   activeSubTab === tab.id
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-halliburton-red shadow-lg ring-2 ring-halliburton-red/30'
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-halliburton-red shadow-md ring-2 ring-halliburton-red/30'
                     : 'bg-white dark:bg-slate-800/80 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-slate-700/80 hover:border-halliburton-red/60 hover:text-halliburton-red dark:hover:text-white'
                 }`}
               >
@@ -1626,7 +1738,10 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
                   size={14}
                   className={activeSubTab === tab.id ? 'text-halliburton-red' : 'text-zinc-400 group-hover/tab-item:text-halliburton-red'}
                 />
-                {getTabLabel(tab.id)}
+                <span>{getTabLabel(tab.id)}</span>
+                {favCalculators.includes(tab.id) && (
+                  <Icon name="star" size={11} className="text-amber-400 fill-amber-400 shrink-0" />
+                )}
               </button>
             </div>
           ))}
@@ -1641,9 +1756,9 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
       ) : activeSubTab === 'solids_audit' ? (
         <SolidsControlAudit lang={lang} unitMode={unitMode} />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Inputs Side */}
-        <div className={`${activeSubTab === 'conv' ? 'lg:col-span-7' : 'lg:col-span-5'} bg-white dark:bg-slate-800/40 p-10 rounded-[3.5rem] card-shadow border border-zinc-200 dark:border-zinc-800/50`}>
+        <div className={`${activeSubTab === 'conv' ? 'lg:col-span-7' : 'lg:col-span-5'} bg-white dark:bg-slate-800/40 p-4 sm:p-6 lg:p-7 rounded-3xl card-shadow border border-zinc-200 dark:border-zinc-800/50`}>
           {activeSubTab === 'eng' && (
             <div className="space-y-6">
               <h4 className="text-[14px] font-black text-halliburton-red uppercase tracking-widest mb-4 italic">{t.hydroWellParams}</h4>
@@ -2601,7 +2716,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
         <div className={`${activeSubTab === 'conv' ? 'lg:col-span-5' : 'lg:col-span-7'} space-y-6`}>
           {activeSubTab === 'eng' && (
             <>
-              <div className="bg-gradient-to-br from-halliburton-red to-[#a30000] p-10 rounded-[3.5rem] text-white shadow-2xl relative overflow-hidden group">
+              <div className="bg-gradient-to-br from-halliburton-red to-[#a30000] p-6 sm:p-7 rounded-3xl text-white shadow-2xl relative overflow-hidden group">
                 <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform"><Icon name="droplet" size={80} /></div>
                 <span className="text-[10px] font-black uppercase tracking-[0.3em] opacity-60">{t.hydroPressure}</span>
                 <div className="flex items-baseline gap-2 mt-2">
@@ -2616,7 +2731,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
                   Eq: {unitMode === 'field' ? psiToKgCm2(getHydrostatic()).toFixed(2) + ' kg/cm²' : getHydrostatic() + ' PSI'}
                 </div>
               </div>
-              <div className="bg-zinc-900 p-10 rounded-[3.5rem] text-white shadow-2xl relative overflow-hidden group">
+              <div className="bg-zinc-900 p-6 sm:p-7 rounded-3xl text-white shadow-2xl relative overflow-hidden group">
                 <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform"><Icon name="database" size={80} /></div>
                 <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-500">{t.hydroCapacity}</span>
                 <div className="flex items-baseline gap-2 mt-2">
@@ -2628,7 +2743,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'barite' && (
-            <div className="bg-zinc-900 p-10 md:p-12 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-8 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute -right-10 -bottom-10 opacity-5 group-hover:scale-110 transition-transform"><Icon name="arrow-up-circle" size={300} /></div>
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-500 mb-6 block">{t.bariteRequired}</span>
               <div className="space-y-8">
@@ -2672,7 +2787,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'slug' && (
-            <div className="bg-zinc-900 p-12 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-8 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform"><Icon name="flask-conical" size={100} /></div>
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-500 mb-6 block">{lang === 'es' ? 'Especificación de Píldora' : 'Slug Specifications'}</span>
 
@@ -2734,7 +2849,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'owr' && (
-            <div className="bg-zinc-900 p-12 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-8 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform"><Icon name="droplet-off" size={100} /></div>
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-500 mb-8 block">{lang === 'es' ? 'Estado de Emulsión Inversa' : 'Inverse Emulsion Status'}</span>
 
@@ -2802,7 +2917,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'wps_adjust' && (
-            <div className="bg-zinc-900 p-12 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-8 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform">
                 <Icon name="flask-round" size={120} />
               </div>
@@ -2941,7 +3056,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'fit' && (
-            <div className="bg-zinc-900 p-12 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-8 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform"><Icon name="shield-check" size={120} /></div>
 
               <div className="flex justify-between items-start mb-8">
@@ -2983,7 +3098,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'pfmf' && (
-            <div className="bg-zinc-900 p-10 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-7 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute bottom-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform"><Icon name="beaker" size={120} /></div>
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-500 mb-6 block">{lang === 'es' ? 'Composición Iónica (mg/L)' : 'Ionic Composition (mg/L)'}</span>
 
@@ -3048,7 +3163,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'mixing' && (
-            <div className="bg-zinc-900 p-10 rounded-[3.5rem] text-white space-y-8 relative overflow-hidden h-full flex flex-col justify-center">
+            <div className="bg-zinc-900 p-6 sm:p-7 rounded-3xl text-white space-y-8 relative overflow-hidden h-full flex flex-col justify-center">
               <div className="absolute top-0 right-0 p-8 opacity-10"><Icon name="blend" size={100} /></div>
               <span className="text-[12px] font-black uppercase tracking-[0.3em] text-zinc-500 block">{lang === 'es' ? 'Resultado de Mezcla' : 'Mixing Results'}</span>
               <div className="grid grid-cols-1 gap-4">
@@ -3117,7 +3232,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
           {activeSubTab === 'conv' && (
             <div className="grid grid-cols-1 gap-6 h-full">
-              <div className="bg-halliburton-red/10 p-8 rounded-[3.5rem] border border-halliburton-red/20 h-full flex flex-col justify-between">
+              <div className="bg-halliburton-red/10 p-6 rounded-3xl border border-halliburton-red/20 h-full flex flex-col justify-between">
                 <div>
                   <span className="text-[12px] font-black text-halliburton-red uppercase block mb-4 tracking-widest">
                     {lang === 'es' ? 'Fórmulas y Referencias' : 'Formulas & Reference Values'}
@@ -3172,7 +3287,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'lgs' && (
-            <div className="bg-zinc-900 p-12 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-8 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform"><Icon name="percent" size={100} /></div>
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-500 mb-8 block">{lang === 'es' ? 'Resultado de Dilución de Sólidos' : 'Solid Dilution Results'}</span>
 
@@ -3228,7 +3343,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
           )}
 
           {activeSubTab === 'lgs_retort' && (
-            <div className="bg-zinc-900 p-10 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+            <div className="bg-zinc-900 p-6 sm:p-7 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
               <div className="absolute top-0 right-0 p-8 opacity-10 group-hover:scale-110 transition-transform">
                 <Icon name="percent" size={120} />
               </div>
@@ -3359,7 +3474,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode }) => {
             </div>
           )}
           {activeSubTab === 'rheology' && (
-            <div className="bg-zinc-900 p-10 rounded-[3.5rem] text-white space-y-8 relative overflow-hidden h-full flex flex-col justify-center animate-fade-in">
+            <div className="bg-zinc-900 p-6 sm:p-7 rounded-3xl text-white space-y-8 relative overflow-hidden h-full flex flex-col justify-center animate-fade-in">
               {/* Header */}
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/5 pb-4">
                 <div>

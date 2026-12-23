@@ -64,14 +64,14 @@ const GreetingDashboard = ({ lang }) => {
   const locale = lang === 'es' ? 'es-ES' : 'en-US';
 
   return (
-    <div className="mb-14 p-10 pb-16 bg-gradient-to-br from-halliburton-red to-[#a30000] rounded-[3rem] text-white shadow-2xl relative overflow-hidden group animate-fade-in transition-all">
+    <div className="mb-8 sm:mb-12 p-5 sm:p-8 lg:p-10 pb-14 sm:pb-16 bg-gradient-to-br from-halliburton-red to-[#a30000] rounded-3xl sm:rounded-[3rem] text-white shadow-2xl relative overflow-hidden group animate-fade-in transition-all">
       {/* Background Icon Decoration */}
       <div className="absolute top-0 right-0 p-12 opacity-10 group-hover:scale-110 transition-transform duration-700">
         <Icon name="clock" size={120} />
       </div>
 
       {/* Bottom Ticker/Reminder Section */}
-      <div className="absolute bottom-0 left-0 right-0 h-10 bg-black/10 flex items-center px-10 border-t border-white/5">
+      <div className="absolute bottom-0 left-0 right-0 h-10 bg-black/10 flex items-center px-5 sm:px-10 border-t border-white/5 overflow-hidden">
         <div className="flex items-center gap-2 animate-fade-in" key={activeIndex}>
           <Icon name={reminders[activeIndex % reminders.length].icon} size={12} className="text-white/40" />
           <span className="text-[9px] font-black uppercase tracking-[0.2em] text-white/30">{t.reminder}</span>
@@ -80,8 +80,8 @@ const GreetingDashboard = ({ lang }) => {
       </div>
 
       <div className="relative z-10">
-        <p className="text-[12px] font-black uppercase tracking-[0.3em] mb-4 opacity-80">{t.dashboardTitle}</p>
-        <h2 className="text-5xl font-black uppercase italic leading-none mb-10">{greeting}</h2>
+        <p className="text-[11px] sm:text-[12px] font-black uppercase tracking-[0.25em] sm:tracking-[0.3em] mb-3 opacity-80">{t.dashboardTitle}</p>
+        <h2 className="text-3xl sm:text-5xl font-black uppercase italic leading-none mb-6 sm:mb-10">{greeting}</h2>
 
         <div className="flex flex-col md:flex-row md:items-center gap-8">
           <div className="flex items-center gap-6">

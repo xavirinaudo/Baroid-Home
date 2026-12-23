@@ -212,7 +212,8 @@ export const syncWarehouseToLegacyBridge = ({ warehouse, sectors = [], pallets =
         lastUpdated: new Date().toISOString(),
         sectors: legacySectors,
         activeSectorId: legacySectors[0]?.id || 'principal',
-        pallets: activePallets
+        pallets: activePallets,
+        bariteSilos: Array.isArray(warehouse?.metadata?.barite_silos) ? warehouse.metadata.barite_silos : []
       };
 
       localStorage.setItem('lmp_warehouse_state', JSON.stringify(projection));

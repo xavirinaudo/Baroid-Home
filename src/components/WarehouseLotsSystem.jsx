@@ -10,6 +10,7 @@ import {
   drainOfflineOutbox,
   importLocalPalletsToCloud,
   importJsonWarehouseToCloud,
+  saveWarehouseBariteSilosCloud,
   signOutOperator
 } from '../services/warehouseApi';
 import { WarehouseRealtimeManager } from '../services/realtimeBus';
@@ -124,6 +125,8 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
   const [presenceUsers, setPresenceUsers] = useState([]);
   const [outboxItems, setOutboxItems] = useState([]);
   const [toastMsg, setToastMsg] = useState(null);
+  const [undoDelete, setUndoDelete] = useState(null); // { pallet, id } — ventana 8s para Deshacer en 1 clic
+  const undoTimerRef = useRef(null);
 
   // Modals
   const [showJoinModal, setShowJoinModal] = useState(false);
@@ -394,7 +397,22 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     }
   };
 
+  const registerUndoDeletedPallet = useCallback((deletedPal) => {
+    if (!deletedPal) return;
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndoDelete({ pallet: deletedPal, id: Date.now() });
+    undoTimerRef.current = setTimeout(() => {
+      setUndoDelete(null);
+      undoTimerRef.current = null;
+    }, 8000);
+  }, []);
+
   const handleConfirmPalletAction = async ({ opType, expectedRowVersion, payload }) => {
+    const deletedSnapshot =
+      opType === 'DEPLETE'
+        ? activeBundle?.pallets?.find((p) => p.id === payload.pallet_id) || null
+        : null;
+
     if (isLocalMode && activeBundle) {
       const nextPallets = activeBundle.pallets.map((p) => {
         if (p.id !== payload.pallet_id) return p;
@@ -412,7 +430,11 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       const nextBundle = { ...activeBundle, pallets: nextPallets };
       setActiveBundle(nextBundle);
       syncWarehouseToLegacyBridge(nextBundle);
-      showToast(lang === 'es' ? '✓ Stock actualizado (Modo Local).' : '✓ Stock updated (Local Mode).');
+      if (deletedSnapshot) {
+        registerUndoDeletedPallet(deletedSnapshot);
+      } else {
+        showToast(lang === 'es' ? '✓ Stock actualizado (Modo Local).' : '✓ Stock updated (Local Mode).');
+      }
       return;
     }
 
@@ -430,9 +452,46 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       showToast(lang === 'es' ? '⚠ Conflicto detectado: el pallet fue modificado por otro turno. Actualizando...' : '⚠ Conflict detected: pallet modified by another shift. Refreshing...');
       await reloadActiveWarehouse(activeWarehouseId);
     } else {
-      showToast(lang === 'es' ? '✓ Movimiento registrado en ledger.' : '✓ Movement recorded in ledger.');
+      if (deletedSnapshot) {
+        registerUndoDeletedPallet(deletedSnapshot);
+      } else {
+        showToast(lang === 'es' ? '✓ Movimiento registrado en ledger.' : '✓ Movement recorded in ledger.');
+      }
       await reloadActiveWarehouse(activeWarehouseId);
       loadSummary();
+    }
+  };
+
+  const handleUndoDeletedPallet = async () => {
+    const pal = undoDelete?.pallet;
+    if (!pal) return;
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndoDelete(null);
+    try {
+      await handleConfirmReception({
+        sector_id: pal.sector_id,
+        zone: pal.zone,
+        col_id: pal.col_id,
+        row_id: pal.row_id,
+        col_label: pal.col_label,
+        row_label: pal.row_label,
+        product_id: pal.product_id,
+        product_name: pal.product_name,
+        lot_number: pal.lot_number,
+        qty: Number(pal.qty ?? pal.quantity ?? 0),
+        nominal_qty: Number(pal.nominal_qty ?? pal.capacityNominal ?? pal.qty ?? 0),
+        unit: pal.unit,
+        unit_weight: Number(pal.unit_weight ?? pal.unitWeight ?? 25),
+        package_details: pal.package_details || '',
+        notes: 'Restaurado (Deshacer 1 clic)'
+      });
+      showToast(
+        lang === 'es'
+          ? `↩ Restaurado: ${pal.product_name} en ${pal.col_label}${pal.row_label}`
+          : `↩ Restored: ${pal.product_name} at ${pal.col_label}${pal.row_label}`
+      );
+    } catch (err) {
+      showToast(`❌ ${String(err?.message || err).replace(/^[A-Z_]+:\s*/, '')}`);
     }
   };
 
@@ -714,6 +773,31 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     }
   };
 
+  const handleSaveBariteSilos = async (nextSilos) => {
+    if (!activeBundle?.warehouse) return;
+    const cleanSilos = Array.isArray(nextSilos) ? nextSilos : [];
+    const nextWarehouse = {
+      ...activeBundle.warehouse,
+      metadata: { ...(activeBundle.warehouse.metadata || {}), barite_silos: cleanSilos }
+    };
+    const nextBundle = { ...activeBundle, warehouse: nextWarehouse };
+    setActiveBundle(nextBundle);
+    syncWarehouseToLegacyBridge(nextBundle);
+
+    if (isLocalMode) {
+      showToast(lang === 'es' ? '✓ Silos de barita actualizados (Modo Local).' : '✓ Barite silos updated (Local Mode).');
+      return;
+    }
+
+    try {
+      await saveWarehouseBariteSilosCloud(activeBundle.warehouse.id, cleanSilos);
+      showToast(lang === 'es' ? '✓ Silos de barita guardados y sincronizados con Conciliación.' : '✓ Barite silos saved & synced to Conciliation.');
+    } catch (err) {
+      showToast(`❌ ${String(err?.message || err).replace(/^[A-Z_]+:\s*/, '')}`);
+      await reloadActiveWarehouse(activeBundle.warehouse.id);
+    }
+  };
+
   const handleManualSync = async () => {
     const res = await drainOfflineOutbox();
     await refreshOutbox();
@@ -763,13 +847,39 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
 
   return (
     <div className="space-y-4 text-left font-sans">
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-zinc-900 text-white shadow-2xl border-l-4 border-halliburton-red animate-modal-in">
+      {/* Toast Deshacer Eliminación en 1 clic (8 segundos de seguridad sin popups) */}
+      {undoDelete ? (
+        <div className="fixed bottom-20 right-3 lg:bottom-6 lg:right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-zinc-900 text-white shadow-2xl border-l-4 border-amber-400 animate-modal-in max-w-[92vw]">
+          <Icon name="trash-2" size={16} className="text-amber-400 shrink-0" />
+          <span className="text-xs font-bold">
+            {lang === 'es'
+              ? `Eliminado ${undoDelete.pallet.col_label}${undoDelete.pallet.row_label} (${undoDelete.pallet.product_name})`
+              : `Deleted ${undoDelete.pallet.col_label}${undoDelete.pallet.row_label} (${undoDelete.pallet.product_name})`}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoDeletedPallet}
+            className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wider shrink-0 transition-all"
+          >
+            {lang === 'es' ? 'Deshacer' : 'Undo'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+              setUndoDelete(null);
+            }}
+            className="p-1 text-zinc-400 hover:text-white"
+          >
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      ) : toastMsg ? (
+        <div className="fixed bottom-20 right-3 lg:bottom-6 lg:right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-zinc-900 text-white shadow-2xl border-l-4 border-halliburton-red animate-modal-in max-w-[92vw]">
           <Icon name="info" size={16} className="text-halliburton-red shrink-0" />
           <span className="text-xs font-bold">{toastMsg.text}</span>
         </div>
-      )}
+      ) : null}
 
       {/* Compact Unified Shell Header (Preserves Baroid Home 2026 visual language) */}
       <div className="bg-white dark:bg-[#151c2c] rounded-3xl border border-zinc-200 dark:border-slate-800 shadow-sm overflow-hidden">
@@ -1031,6 +1141,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
               })
             }
             onMoveOrSwapPallet={handleMoveOrSwap}
+            onSaveBariteSilos={handleSaveBariteSilos}
             onJumpToLotTrace={!isLocalMode ? (lot) => { setLotTraceInit(lot); setActiveView('lots'); } : null}
             onToast={showToast}
             lang={lang}

@@ -823,7 +823,7 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Side: Inputs */}
-        <div className="lg:col-span-5 bg-white dark:bg-slate-800/40 p-10 rounded-[3.5rem] card-shadow border border-zinc-200 dark:border-zinc-800/50">
+        <div className="lg:col-span-5 bg-white dark:bg-slate-800/40 p-4 sm:p-6 lg:p-7 rounded-3xl card-shadow border border-zinc-200 dark:border-zinc-800/50">
           <div className="space-y-6">
             <div className="flex justify-between items-center mb-4">
               <h4 className="text-[14px] font-black text-halliburton-red uppercase tracking-widest italic">{t.formTitle}</h4>
@@ -1408,7 +1408,7 @@ const FluidFormulation = ({ isEditing, lang, unitMode, setUnitMode }) => {
 
         {/* Right Side: Results */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="bg-zinc-900 p-10 rounded-[3.5rem] text-white flex flex-col justify-center h-full relative overflow-hidden group">
+          <div className="bg-zinc-900 p-5 sm:p-7 rounded-3xl text-white flex flex-col justify-center h-full relative overflow-hidden group">
             <div className="absolute top-0 right-0 p-8 opacity-5 group-hover:scale-110 transition-transform">
               <Icon name="calculator" size={120} />
             </div>

@@ -16,6 +16,7 @@ const PrintSheetModal = ({
   warehouse,
   sector,
   pallets = [],
+  bariteSilos = [],
   catalog = [],
   stats = { occupied: 0, totalSlots: 0, pct: 0, free: 0 },
   lang = 'es'
@@ -49,7 +50,30 @@ const PrintSheetModal = ({
     return map;
   }, [pallets]);
 
-  // Cálculo dinámico de altura de tarjeta y tamaños de fuente para entrar en 1 sola página A4 Landscape
+  const printTotals = useMemo(() => {
+    let solidsKg = 0;
+    let liquidsLt = 0;
+    let count = 0;
+    pallets.forEach((p) => {
+      const q = Number(p.qty ?? p.quantity ?? 0);
+      if ((p.status === 'full' || p.status === 'partial') && q > 0) {
+        count += 1;
+        if (String(p.unit || '').toUpperCase() === 'LT') liquidsLt += q;
+        else solidsKg += q;
+      }
+    });
+    const cleanSilos = Array.isArray(bariteSilos)
+      ? bariteSilos.map((s, idx) => ({
+          id: s.id || `s_${idx + 1}`,
+          name: s.name || `Silo ${idx + 1}`,
+          kg: Number(s.kg) || 0
+        }))
+      : [];
+    const totalSilosKg = cleanSilos.reduce((acc, s) => acc + s.kg, 0);
+    return { solidsKg, liquidsLt, count, cleanSilos, totalSilosKg };
+  }, [pallets, bariteSilos]);
+
+  // Cálculo dinámico de altura de tarjeta y tamaños de fuente para entrar en 1 sola página A4 Landscape (incluyendo tira de Silos y Totales)
   const printMetrics = useMemo(() => {
     let totalRows = 0;
     let maxCols = 1;
@@ -59,38 +83,38 @@ const PrintSheetModal = ({
     });
     if (totalRows <= 0) totalRows = 4;
 
-    let cardH = 48;
+    let cardH = 44;
     let titlePx = 8;
     let lotPx = 9;
     let qtyPx = 8;
     let gapPx = 3;
 
     if (totalRows <= 4) {
-      cardH = 82;
+      cardH = 74;
       titlePx = 11;
       lotPx = 12.5;
       qtyPx = 10;
-      gapPx = 5;
+      gapPx = 4.5;
     } else if (totalRows <= 6) {
-      cardH = 62;
+      cardH = 56;
       titlePx = 9.5;
       lotPx = 11;
       qtyPx = 8.5;
-      gapPx = 4;
+      gapPx = 3.5;
     } else if (totalRows <= 8) {
-      cardH = 52;
+      cardH = 48;
       titlePx = 8.5;
       lotPx = 9.5;
       qtyPx = 8;
-      gapPx = 3.5;
+      gapPx = 3;
     } else if (totalRows <= 12) {
-      cardH = 44;
+      cardH = 40;
       titlePx = 7.4;
       lotPx = 8.4;
       qtyPx = 7.2;
-      gapPx = 3;
+      gapPx = 2.5;
     } else {
-      cardH = Math.max(32, Math.floor(460 / totalRows));
+      cardH = Math.max(30, Math.floor(420 / totalRows));
       titlePx = 6.8;
       lotPx = 7.6;
       qtyPx = 6.6;
@@ -132,19 +156,19 @@ const PrintSheetModal = ({
         <div className="flex items-center gap-2.5 flex-wrap">
           <button
             type="button"
-            onClick={() => window.print()}
-            className="flex items-center gap-2 px-5 py-2.5 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md"
-          >
-            <Icon name="printer" size={16} />
-            <span>{tw('printNowBtn')}</span>
-          </button>
-          <button
-            type="button"
             onClick={onClose}
-            className="flex items-center gap-2 px-4 py-2.5 bg-halliburton-red hover:bg-red-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md"
+            className="flex items-center gap-2 px-4 py-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-slate-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all"
           >
             <Icon name="x" size={16} />
             <span>{tw('closeBtn')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="flex items-center gap-2 px-5 py-2.5 btn-primary rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md"
+          >
+            <Icon name="printer" size={16} />
+            <span>{tw('printNowBtn')}</span>
           </button>
         </div>
       </div>
@@ -428,6 +452,96 @@ const PrintSheetModal = ({
               </div>
             );
           })}
+        </div>
+
+        {/* TIRA COMPACTA DE SILOS DE BARITA (CON CASILLA PARA ANOTAR A LAPICERA) + RESUMEN DE TOTALES */}
+        <div
+          style={{
+            marginTop: '6px',
+            padding: '5px 8px',
+            border: '1.5px solid #27272a',
+            borderRadius: '6px',
+            backgroundColor: '#fafafa',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            fontFamily: 'Arial, Helvetica, sans-serif'
+          }}
+          className="page-break-avoid"
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', flex: '1 1 auto' }}>
+            <span
+              style={{
+                fontSize: '8.5px',
+                fontWeight: 900,
+                textTransform: 'uppercase',
+                backgroundColor: '#18181b',
+                color: '#ffffff',
+                padding: '2px 6px',
+                borderRadius: '4px'
+              }}
+            >
+              {lang === 'es' ? 'SILOS BARITA' : 'BARITE SILOS'}
+            </span>
+            {printTotals.cleanSilos.length > 0 ? (
+              <>
+                {printTotals.cleanSilos.map((s) => (
+                  <span
+                    key={s.id}
+                    style={{
+                      fontSize: '8.5px',
+                      fontWeight: 700,
+                      color: '#09090b',
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #a1a1aa',
+                      borderRadius: '4px',
+                      padding: '2px 6px',
+                      fontFamily: 'monospace'
+                    }}
+                  >
+                    {s.name}: {formatQty(s.kg, lang, 0)} kg | {lang === 'es' ? 'Real' : 'Count'}: ________ kg
+                  </span>
+                ))}
+                <span style={{ fontSize: '9px', fontWeight: 900, color: '#000000', fontFamily: 'monospace' }}>
+                  TOTAL: {formatQty(printTotals.totalSilosKg, lang, 0)} kg ({formatQty(printTotals.totalSilosKg / 1000, lang, 1)} TN)
+                </span>
+              </>
+            ) : (
+              <>
+                <span style={{ fontSize: '8.5px', fontWeight: 700, color: '#27272a', fontFamily: 'monospace' }}>
+                  Silo 1: ___________ kg
+                </span>
+                <span style={{ fontSize: '8.5px', fontWeight: 700, color: '#27272a', fontFamily: 'monospace' }}>
+                  Silo 2: ___________ kg
+                </span>
+                <span style={{ fontSize: '8.5px', fontWeight: 700, color: '#27272a', fontFamily: 'monospace' }}>
+                  Total: ___________ kg
+                </span>
+              </>
+            )}
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '8.5px',
+              fontWeight: 800,
+              color: '#09090b',
+              fontFamily: 'monospace',
+              borderLeft: '1px solid #d4d4d8',
+              paddingLeft: '8px'
+            }}
+          >
+            <span>PALLETS: {printTotals.count}</span>
+            <span>&bull;</span>
+            <span>{lang === 'es' ? 'SÓLIDOS' : 'SOLIDS'}: {formatQty(printTotals.solidsKg, lang, 0)} kg</span>
+            <span>&bull;</span>
+            <span>{lang === 'es' ? 'LÍQUIDOS' : 'LIQUIDS'}: {formatQty(printTotals.liquidsLt, lang, 0)} L</span>
+          </div>
         </div>
 
         {/* PIE DE PLANILLA DE CONTEO FÍSICO */}

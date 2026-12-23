@@ -135,13 +135,13 @@ export const defaultSpanishNames = {
 export const translations = {
   es: {
     // Sidebar & Navigation
-    searchPlaceholder: "Buscar herramienta... (/)",
+    searchPlaceholder: "Buscar en toda la app... (/)",
     favorites: "Mis Favoritos",
     calculationsAndOps: "Cálculos & Operaciones",
     fluidCalculator: "Calculadora Fluidos",
     inventoryReconciliation: "Conciliación Inventario",
     mudPitSystem: "Sistema de Piletas",
-    warehouseLotsTitle: "Almacén y Lotes LMP",
+    warehouseLotsTitle: "Almacén y Lotes",
     sectors: "SECTORES",
     manageApp: "Gestionar App",
     finish: "Finalizar",
@@ -986,13 +986,13 @@ export const translations = {
   },
   en: {
     // Sidebar & Navigation
-    searchPlaceholder: "Search tool... (/)",
+    searchPlaceholder: "Search entire app... (/)",
     favorites: "My Favorites",
     calculationsAndOps: "Calculations & Operations",
     fluidCalculator: "Fluid Calculator",
     inventoryReconciliation: "Inventory Reconciliation",
     mudPitSystem: "Mud Pit System",
-    warehouseLotsTitle: "LMP Warehouse & Lots",
+    warehouseLotsTitle: "Warehouse & Lots",
     sectors: "SECTORS",
     manageApp: "Manage App",
     finish: "Finish",

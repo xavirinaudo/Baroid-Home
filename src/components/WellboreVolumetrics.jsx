@@ -205,7 +205,7 @@ const WellboreVolumetrics = ({ lang = 'es', unitMode = 'metric' }) => {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-fade-in" data-form-container>
       {/* Left Column: Geometric & Hydraulic Inputs (5 cols) */}
-      <div className="lg:col-span-5 bg-white dark:bg-slate-800/60 p-8 lg:p-10 rounded-[3.5rem] card-shadow border border-zinc-200 dark:border-slate-700/70 space-y-8">
+      <div className="lg:col-span-5 bg-white dark:bg-slate-800/60 p-4 sm:p-6 lg:p-7 rounded-3xl card-shadow border border-zinc-200 dark:border-slate-700/70 space-y-6">
         {/* Section 1: Drillstring & Total Depth */}
         <div className="space-y-4">
           <div className="flex items-center justify-between border-b border-zinc-100 dark:border-slate-700/60 pb-3">

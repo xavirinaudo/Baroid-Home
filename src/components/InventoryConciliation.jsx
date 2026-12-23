@@ -2,6 +2,9 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Icon from './Icon';
 import html2pdf from 'html2pdf.js';
 import { translations } from '../data/translations';
+import { supabase } from '../services/supabaseClient';
+import { fetchCommandCenterSummary, loadWarehouseFull } from '../services/warehouseApi';
+import { syncWarehouseToLegacyBridge } from '../services/offlineStore';
 
 // Catálogo base Baroid de factores por defecto
 const DEFAULT_INVENTORY_PRODUCTS = [
@@ -144,15 +147,19 @@ const InventoryConciliation = ({ isEditing, lang }) => {
         localStorage.setItem('baroid_inventory_extra_zero_v1', JSON.stringify(extraZeroProducts));
     }, [extraZeroProducts]);
 
-    // Filtro de Sector para la Sincronización del Almacén ('all' o sectorId)
+    // Filtro de Sector y Selector Rápido de Almacén Cloud para Conciliación
     const [selectedSectorFilter, setSelectedSectorFilter] = useState('all');
     const [availableSectors, setAvailableSectors] = useState([]);
+    const [cloudWarehouses, setCloudWarehouses] = useState([]);
+    const [activeWhId, setActiveWhId] = useState(() => localStorage.getItem('baroid_active_wh_id') || '');
+    const [switchingWh, setSwitchingWh] = useState(false);
     const [lastSyncTime, setLastSyncTime] = useState(null);
     const [toastMessage, setToastMessage] = useState(null);
 
-    // Búsqueda y Ordenamiento
+    // Búsqueda y Ordenamiento (Alfabético A-Z predeterminado)
     const [searchTerm, setSearchTerm] = useState('');
-    const [sortConfig, setSortConfig] = useState({ key: null, direction: null });
+    const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'asc' });
+    const [focusedWsRowKey, setFocusedWsRowKey] = useState(null);
 
     // Modales
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -170,10 +177,53 @@ const InventoryConciliation = ({ isEditing, lang }) => {
 
     // Sincronización automática en vivo cuando el módulo Cloud de Almacenes actualiza el puente
     useEffect(() => {
-        const handleCloudSync = () => setLastSyncTime(Date.now());
+        const handleCloudSync = (ev) => {
+            if (ev?.detail?.warehouseId) setActiveWhId(ev.detail.warehouseId);
+            setLastSyncTime(Date.now());
+        };
         window.addEventListener('baroid:warehouse-synced', handleCloudSync);
         return () => window.removeEventListener('baroid:warehouse-synced', handleCloudSync);
     }, []);
+
+    // Cargar lista de almacenes autorizados desde Supabase para el Selector Rápido de Almacén
+    useEffect(() => {
+        if (!supabase) return;
+        let mounted = true;
+        supabase.auth.getSession().then(async ({ data }) => {
+            if (!mounted || !data?.session?.user) return;
+            try {
+                const res = await fetchCommandCenterSummary();
+                if (mounted && Array.isArray(res?.warehouses)) {
+                    setCloudWarehouses(res.warehouses);
+                }
+            } catch (e) {}
+        }).catch(() => {});
+        return () => { mounted = false; };
+    }, []);
+
+    const handleSwitchWarehouseInConciliation = async (whId) => {
+        if (!whId) return;
+        setSwitchingWh(true);
+        try {
+            localStorage.setItem('baroid_active_wh_id', whId);
+            setActiveWhId(whId);
+            setSelectedSectorFilter('all');
+            const bundle = await loadWarehouseFull(whId);
+            if (bundle) {
+                syncWarehouseToLegacyBridge(bundle);
+                setTimeout(() => setLastSyncTime(Date.now()), 380);
+                setToastMessage(
+                    lang === 'en'
+                        ? `✓ Switched to warehouse: ${bundle.warehouse?.name || whId}`
+                        : `✓ Almacén cambiado a: ${bundle.warehouse?.name || whId}`
+                );
+            }
+        } catch (err) {
+            setToastMessage(`❌ ${String(err?.message || err)}`);
+        } finally {
+            setSwitchingWh(false);
+        }
+    };
 
     // Desactivar incremento por rueda del ratón en todos los inputs numéricos de la app
     useEffect(() => {
@@ -257,6 +307,33 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                 item.packageDetailsList.push(p.packageDetails);
             }
         });
+
+        // Incorporar Silos de Barita en Locación (total kg de silos -> BARITA EN SILO para cierre WellSight)
+        const rawSilos = Array.isArray(whState.bariteSilos) ? whState.bariteSilos : [];
+        const activeSilos = rawSilos.filter(s => s && (Number(s.kg) || 0) > 0);
+        if (activeSilos.length > 0) {
+            const totalSilosKg = activeSilos.reduce((acc, s) => acc + (Number(s.kg) || 0), 0);
+            const siloKey = normalizeProductName('BARITA EN SILO');
+            const siloGroupKey = `${siloKey}__KG`;
+            const details = activeSilos.map(s => `${s.name || 'Silo'}: ${Number(s.kg).toLocaleString('es-AR')} kg`);
+            if (!groupMap.has(siloGroupKey)) {
+                groupMap.set(siloGroupKey, {
+                    key: siloKey,
+                    name: 'BARITA EN SILO',
+                    totalKgL: totalSilosKg,
+                    unit: 'KG',
+                    palletsCount: activeSilos.length,
+                    packageDetailsList: details,
+                    isLiquid: false,
+                    isSilo: true
+                });
+            } else {
+                const existing = groupMap.get(siloGroupKey);
+                existing.totalKgL += totalSilosKg;
+                existing.palletsCount += activeSilos.length;
+                existing.packageDetailsList.push(...details);
+            }
+        }
 
         // Incorporar productos con stock 0 agregados manualmente para poder conciliar
         extraZeroProducts.forEach(extraName => {
@@ -388,8 +465,8 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                 return 0;
             });
         } else {
-            // Por defecto ordenar por orden maestro del catálogo
-            list.sort((a, b) => a.order - b.order);
+            // Por defecto ordenar alfabéticamente A-Z
+            list.sort((a, b) => a.name.localeCompare(b.name));
         }
 
         return list;
@@ -680,9 +757,31 @@ const InventoryConciliation = ({ isEditing, lang }) => {
 
                 {/* CONTROLES ESPECÍFICOS DE LA PESTAÑA */}
                 <div className="flex flex-wrap items-center gap-2">
+                    {/* Selector Rápido de Almacén (Cloud) */}
+                    {activeTab === 'warehouse' && cloudWarehouses.length > 0 && (
+                        <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 border-2 border-halliburton-red/30 px-3 py-1.5 rounded-xl shadow-xs w-full sm:w-auto">
+                            <Icon name="package" size={13} className={switchingWh ? 'text-halliburton-red animate-spin' : 'text-halliburton-red'} />
+                            <span className="text-[10px] font-black text-zinc-400 uppercase shrink-0">
+                                {lang === 'en' ? 'Warehouse:' : 'Almacén:'}
+                            </span>
+                            <select
+                                value={activeWhId}
+                                disabled={switchingWh}
+                                onChange={(e) => handleSwitchWarehouseInConciliation(e.target.value)}
+                                className="bg-transparent text-xs font-black text-zinc-800 dark:text-white outline-none cursor-pointer flex-1 sm:flex-initial max-w-[200px]"
+                            >
+                                {cloudWarehouses.map((w) => (
+                                    <option key={w.id} value={w.id}>
+                                        {w.name} ({w.code})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
                     {/* Selector de Sector de Almacén (Solo en pestaña sincronizada) */}
                     {activeTab === 'warehouse' && availableSectors.length > 0 && (
-                        <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-xl shadow-xs">
+                        <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 rounded-xl shadow-xs w-full sm:w-auto">
                             <span className="text-[10px] font-bold text-zinc-400 uppercase">{t.invSelectSectorFilter || "Sector:"}</span>
                             <select
                                 value={selectedSectorFilter}
@@ -724,7 +823,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                     )}
 
                     {/* Barra de Búsqueda Rápida */}
-                    <div className="relative min-w-[180px]">
+                    <div className="relative w-full sm:w-auto sm:min-w-[180px]">
                         <input
                             type="text"
                             value={searchTerm}
@@ -816,7 +915,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
             )}
 
             {/* TABLA PRINCIPAL DEL REPORTE CONCILIACIÓN */}
-            <div id="inventory-report-container" className="bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-xl border border-zinc-200/80 dark:border-zinc-800 space-y-6">
+            <div id="inventory-report-container" className="bg-white dark:bg-slate-900 rounded-3xl p-3 sm:p-6 shadow-xl border border-zinc-200/80 dark:border-zinc-800 space-y-6">
                 
                 {/* ENCABEZADO PARA IMPRESIÓN PDF */}
                 <div className="hidden print:block border-b-2 border-zinc-800 pb-3 mb-4">
@@ -953,13 +1052,19 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                                 badgeClass = "bg-amber-500/15 text-amber-700 dark:text-amber-400 ring-amber-500/40 font-black";
                                             }
 
+                                            const isRowFocused = focusedWsRowKey === row.key;
+
                                             return (
                                                 <tr
                                                     key={`wh-row-${row.key}`}
-                                                    className="group transition-all bg-zinc-50/60 dark:bg-slate-800/20 hover:bg-zinc-100 dark:hover:bg-slate-800/60"
+                                                    className={`group transition-all ${
+                                                        isRowFocused
+                                                            ? 'bg-red-50/90 dark:bg-red-950/35 ring-2 ring-inset ring-halliburton-red/60 shadow-sm'
+                                                            : 'bg-zinc-50/60 dark:bg-slate-800/20 hover:bg-zinc-100 dark:hover:bg-slate-800/60'
+                                                    }`}
                                                 >
                                                     {/* Nombre del Producto */}
-                                                    <td className="py-2.5 px-3 rounded-l-xl">
+                                                    <td className={`py-2.5 px-3 rounded-l-xl ${isRowFocused ? 'border-l-4 border-halliburton-red' : ''}`}>
                                                         <div className="flex flex-col">
                                                             <div className="flex items-center gap-2">
                                                                 <span className="font-extrabold text-zinc-800 dark:text-zinc-100">{row.name}</span>
@@ -968,8 +1073,12 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                                                 )}
                                                             </div>
                                                             <span className="text-[10px] text-zinc-400 font-bold">
-                                                                {row.palletsCount > 0 ? `${row.palletsCount} ${t.invPalletsCount || "pallets"}` : 'Sin pallets en almacén'}
-                                                                {row.packageDetailsList?.length > 0 && ` &bull; ${row.packageDetailsList[0]}`}
+                                                                {row.isSilo
+                                                                    ? `${row.palletsCount} ${row.palletsCount === 1 ? 'silo' : 'silos'}`
+                                                                    : row.palletsCount > 0
+                                                                        ? `${row.palletsCount} ${t.invPalletsCount || "pallets"}`
+                                                                        : 'Sin pallets en almacén'}
+                                                                {row.packageDetailsList?.length > 0 && ` • ${row.packageDetailsList.join(' | ')}`}
                                                             </span>
                                                         </div>
                                                     </td>
@@ -987,18 +1096,23 @@ const InventoryConciliation = ({ isEditing, lang }) => {
                                                         <span className="text-[10px] text-zinc-400 font-bold ml-1">{row.unit}</span>
                                                     </td>
 
-                                                    {/* WellSight Input (Editable con salto Enter) */}
+                                                    {/* WellSight Input (Editable con salto Enter + resaltado de fila activa) */}
                                                     <td className="py-2.5 px-3">
                                                         <input
                                                             type="number"
                                                             data-col="ws-stock"
                                                             data-row-idx={rIdx}
                                                             value={wsVal !== undefined ? wsVal : ''}
+                                                            onFocus={(e) => {
+                                                                setFocusedWsRowKey(row.key);
+                                                                e.target.select();
+                                                            }}
+                                                            onBlur={() => setFocusedWsRowKey((prev) => (prev === row.key ? null : prev))}
                                                             onChange={(e) => handleWsChange(row.key, e.target.value)}
                                                             onKeyDown={(e) => handleCellKeyDown(e, rIdx, 'ws-stock', displayWarehouseRows.length)}
                                                             onWheel={(e) => e.target.blur()}
                                                             placeholder="0.0"
-                                                            className="w-full bg-white dark:bg-slate-800 border-2 border-zinc-200 dark:border-zinc-700 focus:border-halliburton-red rounded-xl p-2 text-center font-black text-xs text-zinc-900 dark:text-zinc-100 outline-none transition-all shadow-xs"
+                                                            className="w-full bg-white dark:bg-slate-800 border-2 border-zinc-200 dark:border-zinc-700 focus:border-halliburton-red focus:ring-2 focus:ring-halliburton-red/20 rounded-xl p-2 text-center font-black text-xs text-zinc-900 dark:text-zinc-100 outline-none transition-all shadow-xs"
                                                         />
                                                     </td>
 
