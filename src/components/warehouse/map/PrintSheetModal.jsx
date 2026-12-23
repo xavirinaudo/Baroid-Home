@@ -533,23 +533,23 @@ const PrintSheetModal = ({
                       fontFamily: 'monospace'
                     }}
                   >
-                    {s.name}: {formatQty(s.kg, lang, 0)} kg | {lang === 'es' ? 'Real' : 'Count'}: ________ kg
+                    {s.name}: {formatQty(s.kg / 1000, lang, 2)} TN | {lang === 'es' ? 'Real' : 'Count'}: ______ TN
                   </span>
                 ))}
                 <span style={{ fontSize: '9px', fontWeight: 900, color: '#000000', fontFamily: 'monospace' }}>
-                  TOTAL: {formatQty(printTotals.totalSilosKg, lang, 0)} kg ({formatQty(printTotals.totalSilosKg / 1000, lang, 1)} TN)
+                  TOTAL: {formatQty(printTotals.totalSilosKg / 1000, lang, 2)} TN ({formatQty(printTotals.totalSilosKg, lang, 0)} kg)
                 </span>
               </>
             ) : (
               <>
                 <span style={{ fontSize: '8.5px', fontWeight: 700, color: '#27272a', fontFamily: 'monospace' }}>
-                  Silo 1: ___________ kg
+                  Silo 1: ________ TN
                 </span>
                 <span style={{ fontSize: '8.5px', fontWeight: 700, color: '#27272a', fontFamily: 'monospace' }}>
-                  Silo 2: ___________ kg
+                  Silo 2: ________ TN
                 </span>
                 <span style={{ fontSize: '8.5px', fontWeight: 700, color: '#27272a', fontFamily: 'monospace' }}>
-                  Total: ___________ kg
+                  Total: ________ TN
                 </span>
               </>
             )}

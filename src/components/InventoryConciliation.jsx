@@ -315,7 +315,7 @@ const InventoryConciliation = ({ isEditing, lang }) => {
             const totalSilosKg = activeSilos.reduce((acc, s) => acc + (Number(s.kg) || 0), 0);
             const siloKey = normalizeProductName('BARITA EN SILO');
             const siloGroupKey = `${siloKey}__KG`;
-            const details = activeSilos.map(s => `${s.name || 'Silo'}: ${Number(s.kg).toLocaleString('es-AR')} kg`);
+            const details = activeSilos.map(s => `${s.name || 'Silo'}: ${(Number(s.kg) / 1000).toLocaleString('es-AR', { maximumFractionDigits: 2 })} TN (${Number(s.kg).toLocaleString('es-AR')} kg)`);
             if (!groupMap.has(siloGroupKey)) {
                 groupMap.set(siloGroupKey, {
                     key: siloKey,
