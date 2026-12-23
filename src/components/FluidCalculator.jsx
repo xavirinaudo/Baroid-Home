@@ -3843,75 +3843,78 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
 
                     {/* Table container */}
                     <div className="space-y-3 pt-2 w-full">
-                      <h3 className="text-xs font-black text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+                      <h3 className="text-xs font-black text-zinc-400 uppercase tracking-widest">
                         {rheoInputMode === 'readings' ? (lang === 'es' ? 'Comparación de Lecturas' : 'Readings Comparison') : (lang === 'es' ? 'Lecturas Dial Estimadas' : 'Estimated Dial Readings')}
                       </h3>
-                      <div className="overflow-x-auto rounded-[2rem] border border-white/5 bg-zinc-950 p-4">
-                        <table className="w-full text-left border-collapse text-[11px] uppercase tracking-wider font-bold">
+                      <div className="overflow-x-auto rounded-3xl border border-white/10 bg-zinc-950 p-4 sm:p-5">
+                        <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-white/5 text-zinc-500">
-                              <th className="pb-3 text-left">{lang === 'es' ? 'Rotor (RPM)' : 'Rotor Speed (RPM)'}</th>
+                            <tr className="border-b border-white/10 text-zinc-400 text-xs font-black uppercase tracking-wider">
+                              <th className="pb-3 px-2 text-left">{lang === 'es' ? 'Rotor (RPM)' : 'Rotor Speed (RPM)'}</th>
                               {rheoInputMode === 'readings' && (
-                                <th className="pb-3 text-right">{t.rheoTableColActual}</th>
+                                <th className="pb-3 px-2 text-right">{t.rheoTableColActual}</th>
                               )}
-                              <th className="pb-3 text-right">{t.rheoTableColCalc}</th>
+                              <th className="pb-3 px-2 text-right text-red-400">{t.rheoTableColCalc}</th>
                               {rheoInputMode === 'readings' ? (
                                 <>
-                                  <th className="pb-3 text-right">{t.rheoTableColDiff}</th>
-                                  <th className="pb-3 text-right">{t.rheoTableColStatus}</th>
+                                  <th className="pb-3 px-2 text-right">{t.rheoTableColDiff}</th>
+                                  <th className="pb-3 px-2 text-right">{t.rheoTableColStatus}</th>
                                 </>
                               ) : (
-                                <>
-                                  <th className="pb-3 text-right">Bingham (θ-B)</th>
-                                  <th className="pb-3 text-right">{lang === 'es' ? 'Visc. Aparente (cP)' : 'Apparent Visc. (cP)'}</th>
-                                </>
+                                <th className="pb-3 px-2 text-right">Bingham (θ-B)</th>
                               )}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-white/5 text-zinc-300 font-mono">
+                          <tbody className="divide-y divide-white/10 text-zinc-200 font-mono">
                             {rheoRes.data.map(item => {
                               const isSelected = item.rpm === rheoSelectedRpm;
                               const diff = item.actualReading !== null ? (item.actualReading - item.thetaHB) : 0;
                               const isDiffWarning = Math.abs(diff) > 1.5;
-                              
+                              const roundedDiff = Math.round(diff);
+
                               return (
                                 <tr
                                   key={item.rpm}
                                   onClick={() => setRheoSelectedRpm(item.rpm)}
-                                  className={`transition-colors cursor-pointer hover:bg-white/5 ${isSelected ? 'bg-white/5 border-l-2 border-halliburton-red font-black text-white' : ''}`}
+                                  className={`transition-colors cursor-pointer hover:bg-white/5 ${isSelected ? 'bg-white/5 border-l-4 border-halliburton-red text-white' : ''}`}
                                 >
-                                  <td className="py-2.5 text-left flex items-center gap-1.5">
-                                    {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-halliburton-red"></span>}
-                                    {item.rpm} RPM
+                                  <td className="py-3 px-2 text-left text-sm sm:text-base font-black whitespace-nowrap">
+                                    <span className="inline-flex items-center gap-2">
+                                      {isSelected && <span className="w-2 h-2 rounded-full bg-halliburton-red shrink-0"></span>}
+                                      <span>{item.rpm} RPM</span>
+                                    </span>
                                   </td>
-                                  
+
                                   {rheoInputMode === 'readings' && (
-                                    <td className="py-2.5 text-right font-black text-zinc-100">{item.actualReading !== null ? Math.round(item.actualReading) : '-'}</td>
+                                    <td className="py-3 px-2 text-right text-lg sm:text-xl font-black text-white tabular-nums">
+                                      {item.actualReading !== null ? Math.round(item.actualReading) : '-'}
+                                    </td>
                                   )}
-                                  
-                                  <td className="py-2.5 text-right font-black text-halliburton-red">{Math.round(item.thetaHB)}</td>
-                                  
+
+                                  <td className="py-3 px-2 text-right text-xl sm:text-2xl font-black text-red-400 tabular-nums">
+                                    {Math.round(item.thetaHB)}
+                                  </td>
+
                                   {rheoInputMode === 'readings' ? (
                                     <>
-                                      <td className={`py-2.5 text-right font-bold ${Math.round(diff) === 0 ? 'text-zinc-500' : diff > 0 ? 'text-red-400' : 'text-blue-400'}`}>
-                                        {Math.round(diff) === 0 ? '0' : `${Math.round(diff) > 0 ? '+' : ''}${Math.round(diff)}`}
+                                      <td className={`py-3 px-2 text-right text-base sm:text-lg font-black tabular-nums ${roundedDiff === 0 ? 'text-zinc-500' : roundedDiff > 0 ? 'text-red-400' : 'text-blue-400'}`}>
+                                        {roundedDiff === 0 ? '0' : `${roundedDiff > 0 ? '+' : ''}${roundedDiff}`}
                                       </td>
-                                      <td className="py-2.5 text-right">
-                                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black ${
+                                      <td className="py-3 px-2 text-right">
+                                        <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-black uppercase ${
                                           isDiffWarning
-                                            ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20'
-                                            : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                            ? 'bg-orange-500/15 text-orange-300 border border-orange-500/30'
+                                            : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                                         }`}>
-                                          <Icon name={isDiffWarning ? 'alert-triangle' : 'check'} size={10} />
+                                          <Icon name={isDiffWarning ? 'alert-triangle' : 'check'} size={12} />
                                           {isDiffWarning ? t.rheoStatusWarning : t.rheoStatusOk}
                                         </span>
                                       </td>
                                     </>
                                   ) : (
-                                    <>
-                                      <td className="py-2.5 text-right text-zinc-500">{Math.round(item.thetaBingham)}</td>
-                                      <td className="py-2.5 text-right text-emerald-400">{Math.round(item.viscAparente)}</td>
-                                    </>
+                                    <td className="py-3 px-2 text-right text-base sm:text-lg font-bold text-zinc-400 tabular-nums">
+                                      {Math.round(item.thetaBingham)}
+                                    </td>
                                   )}
                                 </tr>
                               );
