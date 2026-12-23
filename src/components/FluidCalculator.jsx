@@ -1631,32 +1631,152 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
 
   const canResetActiveCalc = ['eng', 'barite', 'mixing', 'slug', 'owr', 'fit', 'pfmf', 'lgs', 'wps_adjust'].includes(activeSubTab);
 
+  const canCopyActiveCalc = !['volumetrics', 'trip_sheet', 'solids_audit'].includes(activeSubTab);
+
   const handleCopyActiveSummary = () => {
-    let lines = [`*BAROID HUB — ${getTabLabel(activeSubTab)}*`];
+    const isEs = lang !== 'en';
     const vUnit = unitMode === 'metric' ? 'm³' : 'bbl';
     const dUnit = unitMode === 'metric' ? 'g/L' : 'ppg';
-    if (activeSubTab === 'barite') {
-      lines.push(`Vol: ${barite.vol || 0} ${vUnit} | ${barite.d1 || 0} -> ${barite.d2 || 0} ${dUnit}`);
-      lines.push(`Barita: ${getBariteTons()} TN`);
+    const pUnit = unitMode === 'metric' ? 'kg/cm²' : 'psi';
+    const lenUnit = unitMode === 'metric' ? 'm' : 'ft';
+    const lines = [`*BAROID HUB — ${getTabLabel(activeSubTab)}*`];
+
+    if (activeSubTab === 'rheology') {
+      const r = getRheologyResult();
+      const fmtInt = (v) => (v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)) ? String(Math.round(Number(v))) : '-');
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      if (rheoInputMode === 'readings') {
+        lines.push(`• Lecturas Fann: 600=${fmtInt(rheoReadings.theta600)} | 300=${fmtInt(rheoReadings.theta300)} | 200=${fmtInt(rheoReadings.theta200)} | 100=${fmtInt(rheoReadings.theta100)} | 6=${fmtInt(rheoReadings.theta6)} | 3=${fmtInt(rheoReadings.theta3)}`);
+      } else {
+        lines.push(`• VP: ${fmtInt(rheo.vp)} cP | YP: ${fmtInt(rheo.yp)} lb/100ft² | τ₀: ${fmtInt(rheo.tau0)} lb/100ft²`);
+      }
+      lines.push(isEs ? '*Resultados:*' : '*Results:*');
+      lines.push(`• VP: ${Math.round(r.vp)} cP | YP: ${Math.round(r.yp)} lb/100ft² | τ₀: ${Math.round(r.adjustedTau0)} lb/100ft²`);
+      lines.push(`• Herschel-Bulkley: n = ${r.n.toFixed(3)} | K = ${r.k.toFixed(3)}`);
+      if (Array.isArray(r.data) && r.data.length > 0) {
+        const hbLine = r.data.map((pt) => `${pt.rpm}:${Math.round(pt.thetaHB)}`).join(' | ');
+        lines.push(`• Perfil HB (RPM:θ): ${hbLine}`);
+      }
+    } else if (activeSubTab === 'barite') {
+      const tons = parseFloat(getBariteTons()) || 0;
+      const sgB = parseFloat(barite.sg) || 4.2;
+      const vU = bariteUnits.vol === 'm3' ? 'm³' : 'bbl';
+      const dU = bariteUnits.dens === 'gL' ? 'g/L' : 'ppg';
+      const volIn = parseFloat(barite.vol) || 0;
+      const volAdded = tons > 0 ? (tons / sgB) * (bariteUnits.vol === 'bbl' ? 6.2898 : 1) : 0;
+      const volFin = volIn + volAdded;
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• Vol. inicial: ${barite.vol || 0} ${vU}`);
+      lines.push(`• Densidad: ${barite.d1 || 0} → ${barite.d2 || 0} ${dU} (SG Barita: ${sgB})`);
+      lines.push(isEs ? '*Resultados:*' : '*Results:*');
+      lines.push(`• Barita requerida: ${tons.toFixed(2)} TN (${Math.round(tons * 1000).toLocaleString('es-AR')} kg)`);
+      lines.push(`• Bolsones (1,5 TN): ${Math.ceil(tons / 1.5)} | Inc. Vol: +${volAdded.toFixed(2)} ${vU}`);
+      lines.push(`• Volumen final: ${volFin.toFixed(2)} ${vU}`);
     } else if (activeSubTab === 'mixing') {
       const r = getMixingResult();
-      lines.push(`Vol Final: ${r.vol} ${vUnit} | Dens Final: ${r.dens} ${dUnit}`);
-    } else if (activeSubTab === 'eng') {
-      lines.push(`Hidrostática: ${getHydrostatic()} ${unitMode === 'metric' ? 'kg/cm²' : 'psi'}`);
+      const vU = mixUnits.vol === 'm3' ? 'm³' : 'bbl';
+      const dU = mixUnits.dens === 'gL' ? 'g/L' : 'ppg';
+      lines.push(isEs ? '*Fluidos a mezclar:*' : '*Fluids mixed:*');
+      mix.forEach((f, idx) => {
+        if (f.vol || f.dens) {
+          lines.push(`• Fluido ${idx + 1}: ${f.vol || 0} ${vU} @ ${f.dens || 0} ${dU}`);
+        }
+      });
+      lines.push(isEs ? '*Resultados:*' : '*Results:*');
+      lines.push(`• Volumen mezcla: ${r.vol} ${vU}`);
+      lines.push(`• Densidad resultante: ${r.dens} ${dU}`);
+      const dTons = parseFloat(getMixDensificationTons()) || 0;
+      if (mixTargetDens && dTons > 0) {
+        lines.push(`• Densificar a ${mixTargetDens} ${dU}: ${dTons.toFixed(2)} TN barita (Vol. final: ${getMixDensificationVolFinal()} ${vU})`);
+      }
+    } else if (activeSubTab === 'lgs_retort') {
+      const r = lgsRetortResult;
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• Densidad: ${lgsRetort.mudWeight} ${dUnit} | Retorta: Agua ${lgsRetort.vWater}% / Aceite ${lgsRetort.vOil}%`);
+      lines.push(`• Titulación: AgNO₃ ${lgsRetort.mlAgNo3} mL (N=${lgsRetort.normality}) | EDTA ${lgsRetort.mlEdta} mL`);
+      if (r && !r.invalid) {
+        lines.push(isEs ? '*Resultados:*' : '*Results:*');
+        lines.push(`• OWR: ${r.owr}`);
+        lines.push(`• WPS: ${Math.round(r.wps || 0).toLocaleString('es-AR')} ppm | Cl⁻: ${Math.round(r.c_Cl_df || 0).toLocaleString('es-AR')} mg/L | CaCl₂: ${Math.round(r.c_CaCl2_df || 0).toLocaleString('es-AR')} mg/L`);
+        lines.push(`• LGS: ${(r.pctLgs || 0).toFixed(2)}% | Barita (HGS): ${(r.pctBarite || 0).toFixed(2)}% | ASG: ${(r.asg || 0).toFixed(2)}`);
+      }
+    } else if (activeSubTab === 'wps_adjust') {
+      const r = getWpsAdjustResult();
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• Vol. sistema: ${wpsAdj.systemVol || 0} ${vUnit} | Dens: ${wpsAdj.mudWeight || 0} ${dUnit}`);
+      lines.push(`• WPS: ${wpsAdj.currentWps || 0} → ${wpsAdj.desiredWps || 0} ppm (Agua ${wpsAdj.retortWater || 0}% / Aceite ${wpsAdj.retortOil || 0}%)`);
+      if (r && !r.invalid) {
+        lines.push(isEs ? '*Resultados:*' : '*Results:*');
+        if (r.saltToAdd > 0) lines.push(`• CaCl₂: ${r.saltToAdd.toFixed(1)} ${unitMode === 'metric' ? 'kg' : 'lb'} (${Math.ceil(r.sacksSalt || 0)} bolsas)`);
+        if (r.waterToAdd > 0) lines.push(`• Agua: ${r.waterToAdd.toFixed(2)} ${vUnit}`);
+        if (r.oilToAdd > 0) lines.push(`• Aceite base: ${r.oilToAdd.toFixed(2)} ${vUnit}`);
+        if (r.bariteToAdd > 0) lines.push(`• Barita: ${r.bariteToAdd.toFixed(1)} ${unitMode === 'metric' ? 'kg' : 'lb'} (${Math.ceil(r.sacksBarite || 0)} bolsas)`);
+      }
     } else if (activeSubTab === 'owr') {
       const r = getOWRResult();
-      if (!r.invalid) lines.push(`OWR Objetivo: ${owr.targetRatio}/${100 - Number(owr.targetRatio || 80)} | Vol Final: ${r.finalVol} ${vUnit}`);
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• Retorta: Aceite ${owr.vOil || 0}% / Agua ${owr.vWater || 0}% | Vol: ${owr.volCondition || 0} ${vUnit}`);
+      lines.push(`• OWR Objetivo: ${owr.targetRatio}/${100 - Number(owr.targetRatio || 80)}`);
+      lines.push(isEs ? '*Resultados:*' : '*Results:*');
+      lines.push(`• OWR Actual: ${r.current} | Sólidos: ${r.solids}%`);
+      if (parseFloat(r.addOil) > 0) lines.push(`• Agregar Aceite: ${r.addOil} ${vUnit}`);
+      if (parseFloat(r.addWater) > 0) lines.push(`• Agregar Agua: ${r.addWater} ${vUnit}`);
+      if (parseFloat(r.finalVol) > 0) lines.push(`• Volumen Final: ${r.finalVol} ${vUnit}`);
     } else if (activeSubTab === 'lgs') {
       const r = getLGSResult();
-      if (!r.invalid) lines.push(`Diluyente V2: ${r.v2} ${vUnit} | Vol Final: ${r.vf} ${vUnit}`);
-    } else if (activeSubTab === 'lgs_retort' && lgsRetortResult && !lgsRetortResult.invalid) {
-      lines.push(`LGS: ${lgsRetortResult.pctLgs?.toFixed(2)}% | HGS: ${lgsRetortResult.pctHgs?.toFixed(2)}% | WPS: ${Math.round(lgsRetortResult.wps || 0).toLocaleString('es-AR')} ppm`);
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• V1: ${lgs.v1 || 0} ${vUnit} | LGS Actual (C1): ${lgs.c1 || 0}% | Diluyente (C2): ${lgs.c2 || 0}% | Objetivo (Cf): ${lgs.cf || 0}%`);
+      if (r && !r.invalid) {
+        lines.push(isEs ? '*Resultados:*' : '*Results:*');
+        lines.push(`• Factor dilución: ${r.factor}`);
+        lines.push(`• Vol. diluyente (V2): ${r.v2} ${vUnit}`);
+        lines.push(`• Volumen Final (Vf): ${r.vf} ${vUnit}`);
+      }
     } else if (activeSubTab === 'slug') {
       const r = getSlugResult();
-      lines.push(`Vol Píldora: ${r.volFinal} ${vUnit}`);
-    } else {
-      lines.push(`Modo: ${unitMode === 'metric' ? 'Métrico (m³/g/L)' : 'Campo (bbl/ppg)'}`);
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• Long. seca: ${slug.lengthSeca || 0} ${lenUnit} | ID Sondeo: ${slug.idDP || 0}"`);
+      lines.push(`• Dens. Fluido: ${slug.densMud || 0} ${dUnit} | Dens. Píldora: ${slug.densSlug || 0} ${dUnit}`);
+      lines.push(isEs ? '*Resultados:*' : '*Results:*');
+      lines.push(`• Vol. mínimo req: ${r.volReq} ${vUnit} | Vol. a preparar: ${r.volFinal} ${vUnit}`);
+      lines.push(`• Fluido base inicial: ${r.volInitial} ${vUnit} | Barita: ${r.tons} TN`);
+    } else if (activeSubTab === 'fit') {
+      const r = getFITResult();
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• TVD Zapato: ${fit.shoeTVD || 0} ${lenUnit} | Dens. Actual: ${fit.currentMW || 0} ${dUnit} | EMW Objetivo: ${fit.targetEMW || 0} ${dUnit}`);
+      lines.push(isEs ? '*Resultados:*' : '*Results:*');
+      lines.push(`• Presión en superficie: ${r.surface} ${pUnit} (${r.surfacePSI} psi)`);
+      lines.push(`• Hidrostática: ${r.hydrostatic} ${pUnit} | Total fondo: ${r.total} ${pUnit}`);
+    } else if (activeSubTab === 'eng') {
+      const hydroPsi = parseFloat(getHydrostatic()) || 0;
+      const hydroKg = psiToKgCm2(hydroPsi);
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• Densidad: ${eng.dens || 0} ${dUnit} | Profundidad: ${eng.depth || 0} ${lenUnit}${eng.diam ? ` | Diámetro: ${eng.diam}"` : ''}`);
+      lines.push(isEs ? '*Resultados:*' : '*Results:*');
+      lines.push(`• Presión Hidrostática: ${hydroPsi.toFixed(1)} psi (${hydroKg.toFixed(1)} kg/cm²)`);
+      if (eng.diam && parseFloat(eng.diam) > 0) {
+        const capBbl = (parseFloat(eng.diam) ** 2) / 1029.4;
+        const capL = capBbl * 521.61;
+        lines.push(`• Capacidad: ${capL.toFixed(2)} L/m (${capBbl.toFixed(4)} bbl/ft)`);
+      }
+    } else if (activeSubTab === 'pfmf') {
+      const r = getPfMfResult();
+      const cU = unitMode === 'metric' ? 'kg/m³' : 'lb/bbl';
+      lines.push(isEs ? '*Datos ingresados:*' : '*Inputs:*');
+      lines.push(`• Pf: ${titration.pf || 0} | Mf: ${titration.mf || 0} | Ca²⁺: ${titration.ca || 0} mg/L`);
+      if (r && !r.invalid) {
+        lines.push(isEs ? '*Resultados:*' : '*Results:*');
+        lines.push(`• OH⁻: ${r.oh} mg/L | CO₃²⁻: ${r.co3} mg/L | HCO₃⁻: ${r.hco3} mg/L`);
+        lines.push(`• Tratamientos (${cU}): Cal=${r.lime} | Soda Ash=${r.sodaAsh} | Bicarb=${r.sodiumBicarb}`);
+      }
+    } else if (activeSubTab === 'conv') {
+      lines.push(`• Densidad: ${conv.density.ppg} ppg = ${conv.density.sg} SG = ${conv.density.gl} g/L`);
+      lines.push(`• Volumen: ${conv.volume.bbl} bbl = ${conv.volume.m3} m³ = ${conv.volume.L} L`);
+      lines.push(`• Masa: ${conv.mass.kg} kg = ${conv.mass.tn} TN = ${conv.mass.lb} lb`);
+      lines.push(`• Presión: ${conv.pressure.psi} psi = ${conv.pressure.kgcm2} kg/cm² = ${conv.pressure.bar} bar`);
+      lines.push(`• Caudal: ${conv.flow.gpm} gpm = ${conv.flow.lmin} L/min`);
     }
+
     if (navigator.clipboard) {
       navigator.clipboard.writeText(lines.join('\n')).then(() => {
         setCopiedSummary(true);
@@ -1698,14 +1818,17 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
               <span>{lang === 'es' ? 'Limpiar' : 'Clear'}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleCopyActiveSummary}
-            className="px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-black uppercase tracking-wider text-zinc-600 dark:text-slate-300 flex items-center gap-1 transition-colors"
-          >
-            <Icon name={copiedSummary ? 'check' : 'copy'} size={12} className={copiedSummary ? 'text-emerald-600' : 'text-halliburton-red'} />
-            <span>{copiedSummary ? (lang === 'es' ? 'Copiado' : 'Copied') : (lang === 'es' ? 'Copiar' : 'Copy')}</span>
-          </button>
+          {canCopyActiveCalc && (
+            <button
+              type="button"
+              onClick={handleCopyActiveSummary}
+              className="px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-black uppercase tracking-wider text-zinc-600 dark:text-slate-300 flex items-center gap-1 transition-colors"
+              title={lang === 'es' ? 'Copiar datos y resultados listos para WhatsApp' : 'Copy inputs & results ready for WhatsApp'}
+            >
+              <Icon name={copiedSummary ? 'check' : 'copy'} size={12} className={copiedSummary ? 'text-emerald-600' : 'text-halliburton-red'} />
+              <span>{copiedSummary ? (lang === 'es' ? 'Copiado ✓' : 'Copied ✓') : (lang === 'es' ? 'Copiar WhatsApp' : 'Copy Summary')}</span>
+            </button>
+          )}
         </div>
         <div className="flex bg-zinc-100 dark:bg-slate-900 p-1 rounded-xl border border-zinc-200 dark:border-slate-700">
           <button onClick={() => setUnitMode('field')} className={`px-4 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all ${unitMode === 'field' ? 'bg-halliburton-red text-white shadow' : 'text-zinc-500'}`}>{t.unitField}</button>
@@ -2475,10 +2598,17 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                         >-</button>
                         <input
                           type="number"
+                          step="1"
                           min="0"
                           max={field.limit}
                           value={rheoReadings[field.key]}
                           onChange={e => setRheoReadings(prev => ({ ...prev, [field.key]: e.target.value }))}
+                          onBlur={e => {
+                            const num = parseFloat(e.target.value);
+                            if (Number.isFinite(num)) {
+                              setRheoReadings(prev => ({ ...prev, [field.key]: String(Math.max(0, Math.round(num))) }));
+                            }
+                          }}
                           className="flex-1 min-w-0 bg-white dark:bg-slate-800 border-2 border-zinc-200 dark:border-zinc-700 rounded-lg py-1 text-center font-bold text-zinc-800 dark:text-white focus:border-halliburton-red focus:outline-none text-xs"
                         />
                         <button
@@ -3551,7 +3681,7 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                   { val: '600', px: 50 + (600 / 600) * 520, dy: 0 }
                 ];
 
-                // Coordinates for points
+                // Coordinates for points (cálculo exacto con decimales, visualización redondeada al entero más próximo)
                 const rotorPoints = rheoRes.data.map(d => {
                   const px = 50 + (d.rpm / 600) * 520;
                   const pyHB = 310 - (d.thetaHB / maxY) * 290;
@@ -3561,13 +3691,15 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                     px,
                     pyHB,
                     pyActual,
-                    valHB: d.thetaHB.toFixed(1),
-                    valActual: d.actualReading !== null ? d.actualReading.toFixed(1) : null
+                    rawHB: d.thetaHB,
+                    rawActual: d.actualReading,
+                    valHB: String(Math.round(d.thetaHB)),
+                    valActual: d.actualReading !== null ? String(Math.round(d.actualReading)) : null
                   };
                 });
 
-                // Count inconsistencies
-                const inconsistentPoints = rotorPoints.filter(p => p.valActual !== null && Math.abs(p.valActual - p.valHB) > 1.5);
+                // Count inconsistencies (análisis completo con decimales internos)
+                const inconsistentPoints = rotorPoints.filter(p => p.rawActual !== null && Math.abs(p.rawActual - p.rawHB) > 1.5);
                 const hasInconsistentProfile = inconsistentPoints.length > 0;
 
                 return (
@@ -3754,15 +3886,15 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                                   </td>
                                   
                                   {rheoInputMode === 'readings' && (
-                                    <td className="py-2.5 text-right font-black text-zinc-100">{item.actualReading !== null ? item.actualReading.toFixed(1) : '-'}</td>
+                                    <td className="py-2.5 text-right font-black text-zinc-100">{item.actualReading !== null ? Math.round(item.actualReading) : '-'}</td>
                                   )}
                                   
-                                  <td className="py-2.5 text-right font-black text-halliburton-red">{item.thetaHB.toFixed(2)}</td>
+                                  <td className="py-2.5 text-right font-black text-halliburton-red">{Math.round(item.thetaHB)}</td>
                                   
                                   {rheoInputMode === 'readings' ? (
                                     <>
-                                      <td className={`py-2.5 text-right font-bold ${Math.abs(diff) < 0.01 ? 'text-zinc-500' : diff > 0 ? 'text-red-400' : 'text-blue-400'}`}>
-                                        {Math.abs(diff) < 0.01 ? '0.00' : `${diff > 0 ? '+' : ''}${diff.toFixed(2)}`}
+                                      <td className={`py-2.5 text-right font-bold ${Math.round(diff) === 0 ? 'text-zinc-500' : diff > 0 ? 'text-red-400' : 'text-blue-400'}`}>
+                                        {Math.round(diff) === 0 ? '0' : `${Math.round(diff) > 0 ? '+' : ''}${Math.round(diff)}`}
                                       </td>
                                       <td className="py-2.5 text-right">
                                         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black ${
@@ -3777,8 +3909,8 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                                     </>
                                   ) : (
                                     <>
-                                      <td className="py-2.5 text-right text-zinc-500">{item.thetaBingham.toFixed(2)}</td>
-                                      <td className="py-2.5 text-right text-emerald-400">{item.viscAparente.toFixed(1)}</td>
+                                      <td className="py-2.5 text-right text-zinc-500">{Math.round(item.thetaBingham)}</td>
+                                      <td className="py-2.5 text-right text-emerald-400">{Math.round(item.viscAparente)}</td>
                                     </>
                                   )}
                                 </tr>
@@ -3795,18 +3927,18 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
                             let csv = "data:text/csv;charset=utf-8,\uFEFF";
                             csv += `REOGRAMA COMPLETO HERSCHEL-BULKLEY\r\n`;
                             csv += `Modo de Entrada: ${rheoInputMode === 'readings' ? 'Lecturas Fann Reales' : 'Parametros de Fluido'}\r\n`;
-                            csv += `VP=${rheoRes.vp} cP, YP=${rheoRes.yp} lb/100ft2, Tau0=${rheoRes.tau0} lb/100ft2\r\n\r\n`;
+                            csv += `VP=${Math.round(rheoRes.vp)} cP, YP=${Math.round(rheoRes.yp)} lb/100ft2, Tau0=${Math.round(rheoRes.tau0)} lb/100ft2\r\n\r\n`;
                             if (rheoInputMode === 'readings') {
                               csv += `RPM,Tasa de Corte (s-1),Lectura Real,Calculada H-B,Diferencia,Estado\r\n`;
                               rheoRes.data.forEach(d => {
                                 const diff = d.actualReading - d.thetaHB;
                                 const status = Math.abs(diff) > 1.5 ? "REVISAR" : "OK";
-                                csv += `${d.rpm},${d.gamma.toFixed(3)},${d.actualReading.toFixed(1)},${d.thetaHB.toFixed(3)},${diff.toFixed(3)},${status}\r\n`;
+                                csv += `${d.rpm},${d.gamma.toFixed(3)},${Math.round(d.actualReading)},${Math.round(d.thetaHB)},${Math.round(diff)},${status}\r\n`;
                               });
                             } else {
                               csv += `RPM,Tasa de Corte (s-1),Lectura de Dial (theta-HB),Lectura Bingham (theta-B),Viscosidad Aparente (cP)\r\n`;
                               rheoRes.data.forEach(d => {
-                                csv += `${d.rpm},${d.gamma.toFixed(3)},${d.thetaHB.toFixed(3)},${d.thetaBingham.toFixed(3)},${d.viscAparente.toFixed(2)}\r\n`;
+                                csv += `${d.rpm},${d.gamma.toFixed(3)},${Math.round(d.thetaHB)},${Math.round(d.thetaBingham)},${Math.round(d.viscAparente)}\r\n`;
                               });
                             }
                             const uri = encodeURI(csv);
