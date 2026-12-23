@@ -91,32 +91,32 @@ const PrintSheetModal = ({
 
     if (totalRows <= 4) {
       cardH = 74;
-      titlePx = 11;
-      lotPx = 12.5;
-      qtyPx = 10;
-      gapPx = 4.5;
+      titlePx = 10.5;
+      lotPx = 11.5;
+      qtyPx = 9.5;
+      gapPx = 4;
     } else if (totalRows <= 6) {
-      cardH = 56;
-      titlePx = 9.5;
-      lotPx = 11;
+      cardH = 58;
+      titlePx = 9;
+      lotPx = 10;
       qtyPx = 8.5;
       gapPx = 3.5;
     } else if (totalRows <= 8) {
-      cardH = 48;
+      cardH = 50;
       titlePx = 8.5;
       lotPx = 9.5;
       qtyPx = 8;
       gapPx = 3;
     } else if (totalRows <= 12) {
-      cardH = 40;
-      titlePx = 7.4;
-      lotPx = 8.4;
-      qtyPx = 7.2;
+      cardH = 44;
+      titlePx = 7.6;
+      lotPx = 8.6;
+      qtyPx = 7.4;
       gapPx = 2.5;
     } else {
-      cardH = Math.max(30, Math.floor(420 / totalRows));
+      cardH = Math.max(34, Math.floor(430 / totalRows));
       titlePx = 6.8;
-      lotPx = 7.6;
+      lotPx = 7.5;
       qtyPx = 6.6;
       gapPx = 2;
     }
@@ -385,12 +385,12 @@ const PrintSheetModal = ({
                                 borderStyle: isPartial ? 'dashed' : 'solid',
                                 borderRadius: '6px',
                                 height: `${printMetrics.cardH}px`,
-                                padding: '2px',
+                                padding: '2px 3px',
                                 display: 'flex',
                                 flexDirection: 'column',
                                 justifyContent: 'center',
                                 alignItems: 'center',
-                                gap: '1.5px',
+                                gap: '1px',
                                 textAlign: 'center',
                                 overflow: 'hidden',
                                 boxSizing: 'border-box',
@@ -398,22 +398,54 @@ const PrintSheetModal = ({
                               }}
                               className="page-break-avoid"
                             >
-                              <div style={{ width: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '1.05' }}>
-                                <span style={{ fontSize: `${printMetrics.titlePx}px`, color: '#000000', fontWeight: 800, textTransform: 'uppercase' }}>
-                                  {shortName}
-                                </span>
+                              <div
+                                style={{
+                                  width: '100%',
+                                  fontSize: `${printMetrics.titlePx}px`,
+                                  lineHeight: 1.2,
+                                  color: '#000000',
+                                  fontWeight: 800,
+                                  textTransform: 'uppercase',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  flexShrink: 0
+                                }}
+                              >
+                                {shortName}
                               </div>
-                              <div style={{ width: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '1.05' }}>
-                                <span style={{ fontSize: `${printMetrics.lotPx}px`, color: '#09090b', fontWeight: 800 }}>
-                                  L: {p.lot_number || p.lot}
-                                </span>
+                              <div
+                                style={{
+                                  width: '100%',
+                                  fontSize: `${printMetrics.lotPx}px`,
+                                  lineHeight: 1.2,
+                                  color: '#09090b',
+                                  fontWeight: 800,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  flexShrink: 0
+                                }}
+                              >
+                                L: {p.lot_number || p.lot}
                               </div>
-                              <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', lineHeight: '1.05' }}>
-                                <span style={{ fontSize: `${printMetrics.qtyPx}px`, color: '#18181b', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                              <div
+                                style={{
+                                  width: '100%',
+                                  fontSize: `${printMetrics.qtyPx}px`,
+                                  lineHeight: 1.2,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '2px',
+                                  flexShrink: 0
+                                }}
+                              >
+                                <span style={{ color: '#18181b', fontWeight: 700, whiteSpace: 'nowrap' }}>
                                   {formatQty(qty, lang)} {p.unit}
                                 </span>
                                 {isPartial && (
-                                  <span style={{ fontSize: '6.5px', backgroundColor: '#fbbf24', color: '#000000', fontWeight: 800, padding: '0.5px 2px', borderRadius: '2px' }}>
+                                  <span style={{ fontSize: '6.5px', lineHeight: 1.1, backgroundColor: '#fbbf24', color: '#000000', fontWeight: 800, padding: '1px 2.5px', borderRadius: '2px' }}>
                                     {pct}%
                                   </span>
                                 )}

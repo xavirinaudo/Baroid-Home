@@ -766,7 +766,7 @@ export const importLocalPalletsToCloud = async ({ warehouseId, sector, catalog, 
 };
 
 export const saveWarehouseBariteSilosCloud = async (warehouseId, silos) => {
-  assertSupabase();
+  if (!supabase) throw new Error('Cloud not configured');
   const { data, error } = await supabase.rpc('save_warehouse_barite_silos', {
     p_warehouse_id: warehouseId,
     p_silos: Array.isArray(silos) ? silos : []
