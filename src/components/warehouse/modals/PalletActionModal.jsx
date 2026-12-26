@@ -47,6 +47,8 @@ const PalletActionModal = ({
   const currentQty = Number(pallet?.qty ?? pallet?.quantity ?? 0);
   const defaultUw = Number(pallet?.unit_weight ?? pallet?.unitWeight ?? 25) || 25;
   const unit = pallet?.unit || 'KG';
+  const isLiquid = unit === 'LT';
+  const isIbc = isLiquid && (defaultUw >= 900 || defaultUw <= 1);
   const pkgLabel = getPackageKindLabel(unit, unitWeight, lang);
   const currentPackages = unitWeight > 0 ? roundQty(currentQty / unitWeight, 2) : 0;
 
@@ -54,12 +56,13 @@ const PalletActionModal = ({
     if (!isOpen || !pallet) return;
     setActionTab('recount');
     setUnitWeight(defaultUw);
-    setInputMode(defaultUw > 1 && currentQty >= defaultUw ? 'packages' : 'direct');
+    // Líquidos siempre abren en Litros (LT) directos; IBC no permite carga por envase para evitar confusión (ej. 500 IBC vs 500 LT)
+    setInputMode(isLiquid ? 'direct' : (defaultUw > 1 && currentQty >= defaultUw ? 'packages' : 'direct'));
     setPackagesInput('');
     setDirectInput('');
     setErrorMsg('');
     setHasAmbiguity(false);
-  }, [isOpen, pallet?.id, defaultUw]);
+  }, [isOpen, pallet?.id, defaultUw, isLiquid]);
 
   const preview = useMemo(() => {
     const rawStr = inputMode === 'packages' ? packagesInput : directInput;
@@ -194,10 +197,12 @@ const PalletActionModal = ({
               &bull; Stock:{' '}
               <span className="font-mono font-black text-zinc-900 dark:text-white">
                 {formatQty(currentQty, lang)} {unit}
-              </span>{' '}
-              <span className="text-zinc-400">
-                ({currentPackages} {pkgLabel.toLowerCase()})
               </span>
+              {!isIbc && (
+                <span className="text-zinc-400">
+                  {' '}({currentPackages} {pkgLabel.toLowerCase()})
+                </span>
+              )}
             </p>
           </div>
           <button
@@ -254,32 +259,61 @@ const PalletActionModal = ({
             </button>
           </div>
 
-          {/* Unidad adaptada al material: Bolsas/Tambores/IBC vs KG/LT */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-slate-900 border border-zinc-200 dark:border-slate-800">
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => setInputMode('packages')}
-              className={`py-1.5 rounded-lg text-xs font-black uppercase ${
-                inputMode === 'packages' ? 'bg-white dark:bg-slate-700 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
-              }`}
-            >
-              {pkgLabel}
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => setInputMode('direct')}
-              className={`py-1.5 rounded-lg text-xs font-black uppercase ${
-                inputMode === 'direct' ? 'bg-white dark:bg-slate-700 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
-              }`}
-            >
-              {unit}
-            </button>
-          </div>
+          {/* Unidad adaptada al material: IBC es exclusivamente LT directos; otros líquidos muestran LT primero; sólidos Bolsas/KG */}
+          {!isIbc && (
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-slate-900 border border-zinc-200 dark:border-slate-800">
+              {isLiquid ? (
+                <>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setInputMode('direct')}
+                    className={`py-1.5 rounded-lg text-xs font-black uppercase ${
+                      inputMode === 'direct' ? 'bg-white dark:bg-slate-700 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
+                    }`}
+                  >
+                    {unit}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setInputMode('packages')}
+                    className={`py-1.5 rounded-lg text-xs font-black uppercase ${
+                      inputMode === 'packages' ? 'bg-white dark:bg-slate-700 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
+                    }`}
+                  >
+                    {pkgLabel}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setInputMode('packages')}
+                    className={`py-1.5 rounded-lg text-xs font-black uppercase ${
+                      inputMode === 'packages' ? 'bg-white dark:bg-slate-700 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
+                    }`}
+                  >
+                    {pkgLabel}
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setInputMode('direct')}
+                    className={`py-1.5 rounded-lg text-xs font-black uppercase ${
+                      inputMode === 'direct' ? 'bg-white dark:bg-slate-700 text-zinc-900 dark:text-white shadow-sm' : 'text-zinc-500'
+                    }`}
+                  >
+                    {unit}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Casillas perfectamente alineadas */}
-          {inputMode === 'packages' ? (
+          {!isIbc && inputMode === 'packages' ? (
             <div className="grid grid-cols-2 gap-3 items-end">
               <NumericField
                 autoFocus
