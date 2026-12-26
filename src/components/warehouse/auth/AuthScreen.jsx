@@ -4,6 +4,40 @@ import { signInOperator, signUpOperator, sendPasswordReset, updateMyPassword } f
 import { handleKeyDownEnterNext, useEscapeStack } from '../../../utils/keyboardNavigation';
 import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
 
+const LAST_USER_KEY = 'baroid_last_login_identifier_v1';
+const RECENT_USERS_KEY = 'baroid_recent_logins_v1';
+
+const readLastUser = () => {
+  try {
+    return localStorage.getItem(LAST_USER_KEY) || '';
+  } catch (e) {
+    return '';
+  }
+};
+
+const readRecentUsers = () => {
+  try {
+    const raw = localStorage.getItem(RECENT_USERS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+const persistRememberedUser = (rawId, shouldRemember) => {
+  const clean = String(rawId || '').trim();
+  try {
+    if (!shouldRemember || !clean) {
+      localStorage.removeItem(LAST_USER_KEY);
+      return;
+    }
+    localStorage.setItem(LAST_USER_KEY, clean);
+    const prev = readRecentUsers().filter((u) => u.toLowerCase() !== clean.toLowerCase());
+    localStorage.setItem(RECENT_USERS_KEY, JSON.stringify([clean, ...prev].slice(0, 4)));
+  } catch (e) {}
+};
+
 const AuthScreen = ({
   lang = 'es',
   isSwitchMode = false,
@@ -14,7 +48,9 @@ const AuthScreen = ({
   const tw = useWarehouseI18n(lang);
   const [mode, setMode] = useState('login'); // 'login' | 'signup' | 'reset' | 'change_password'
   const [signupStep, setSignupStep] = useState(1);
-  const [identifier, setIdentifier] = useState('');
+  const [identifier, setIdentifier] = useState(() => (isSwitchMode ? '' : readLastUser()));
+  const [rememberUser, setRememberUser] = useState(true);
+  const [recentUsers, setRecentUsers] = useState(() => readRecentUsers());
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -45,6 +81,8 @@ const AuthScreen = ({
     try {
       if (mode === 'login') {
         const res = await signInOperator({ identifier, password });
+        persistRememberedUser(identifier, rememberUser);
+        setRecentUsers(readRecentUsers());
         if (onSuccess) onSuccess(res.user);
       } else if (mode === 'signup') {
         if (password.length < 8) {
@@ -58,6 +96,8 @@ const AuthScreen = ({
           return;
         }
         const res = await signUpOperator({ firstName, lastName, identifier, password, company });
+        persistRememberedUser(identifier, true);
+        setRecentUsers(readRecentUsers());
         if (res.session && onSuccess) {
           onSuccess(res.user);
         } else {
@@ -91,10 +131,17 @@ const AuthScreen = ({
       }
     } catch (err) {
       const msg = String(err?.message || err);
-      if (msg.toLowerCase().includes('invalid login')) {
+      const low = msg.toLowerCase();
+      if (low.includes('invalid login')) {
         setErrorMsg(lang === 'es' ? 'Correo/legajo o contraseña incorrectos.' : 'Invalid email/employee ID or password.');
-      } else if (msg.toLowerCase().includes('already registered')) {
+      } else if (low.includes('already registered')) {
         setErrorMsg(lang === 'es' ? 'Ese usuario ya está registrado. Ingresá con tu clave.' : 'That user is already registered. Please sign in.');
+      } else if (low.includes('failed to fetch') || low.includes('networkerror') || low.includes('network request failed')) {
+        setErrorMsg(
+          lang === 'es'
+            ? 'No se pudo conectar a la nube. Esta red Wi-Fi puede estar bloqueando la conexión o sin salida a internet (probá con datos móviles o sin VPN).'
+            : 'Could not reach the cloud server. This Wi-Fi network may be blocking the connection or offline (try mobile data or disable VPN).'
+        );
       } else {
         setErrorMsg(msg);
       }
@@ -257,6 +304,8 @@ const AuthScreen = ({
                 </label>
                 <input
                   type="text"
+                  name="username"
+                  autoComplete="username"
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
@@ -291,6 +340,8 @@ const AuthScreen = ({
                 <div className="relative">
                   <input
                     type={showPass ? 'text' : 'password'}
+                    name="new-password"
+                    autoComplete="new-password"
                     required
                     autoFocus
                     minLength={8}
@@ -355,42 +406,87 @@ const AuthScreen = ({
               </label>
               <input
                 type="text"
+                name="username"
+                autoComplete="username"
                 required
-                autoFocus
+                autoFocus={!identifier}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 onKeyDown={handleKeyDownEnterNext}
                 className="w-full min-h-[44px] input-style text-base font-semibold"
                 placeholder={tw('identifierPlaceholder')}
               />
+              {mode === 'login' && recentUsers.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    {lang === 'en' ? 'Recent:' : 'Recientes:'}
+                  </span>
+                  {recentUsers.map((uId) => (
+                    <button
+                      key={uId}
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setIdentifier(uId)}
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-black border transition-colors ${
+                        identifier.toLowerCase() === uId.toLowerCase()
+                          ? 'bg-halliburton-red text-white border-halliburton-red'
+                          : 'bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-slate-200 border-zinc-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {uId}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           {mode === 'login' && (
-            <div>
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
-                {tw('passwordLabel')}
-              </label>
-              <div className="relative">
-                <input
-                  type={showPass ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  onKeyDown={(e) => handleKeyDownEnterNext(e, { onLastFieldSubmit: handleSubmit })}
-                  data-submit-on-enter="true"
-                  className="w-full min-h-[44px] input-style text-base font-semibold pr-12"
-                  placeholder="••••••••"
-                />
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-white p-1"
-                >
-                  <Icon name={showPass ? 'eye-off' : 'eye'} size={18} />
-                </button>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
+                  {tw('passwordLabel')}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    name="password"
+                    autoComplete="current-password"
+                    required
+                    autoFocus={Boolean(identifier)}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={(e) => handleKeyDownEnterNext(e, { onLastFieldSubmit: handleSubmit })}
+                    data-submit-on-enter="true"
+                    className="w-full min-h-[44px] input-style text-base font-semibold pr-12"
+                    placeholder="••••••••"
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setShowPass((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-white p-1"
+                  >
+                    <Icon name={showPass ? 'eye-off' : 'eye'} size={18} />
+                  </button>
+                </div>
               </div>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberUser}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setRememberUser(checked);
+                    if (!checked) persistRememberedUser('', false);
+                  }}
+                  className="w-4 h-4 rounded border-zinc-300 text-halliburton-red focus:ring-halliburton-red cursor-pointer"
+                />
+                <span className="text-xs font-bold text-zinc-600 dark:text-slate-300">
+                  {lang === 'en' ? 'Remember my username on this device' : 'Recordar mi usuario en este dispositivo'}
+                </span>
+              </label>
             </div>
           )}
 
