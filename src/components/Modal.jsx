@@ -3,6 +3,7 @@ import Icon from './Icon';
 import AccurisGuideModal from './AccurisGuideModal';
 import PayslipWarningModal from './PayslipWarningModal';
 import LinkActivityModal from './LinkActivityModal';
+import QuickGuideModal from './QuickGuideModal';
 import AuthScreen from './warehouse/auth/AuthScreen';
 import { validateAndNormalizeLinkUrl, findDuplicateLink } from '../services/linksHubApi';
 
@@ -97,7 +98,8 @@ const ModalFormBody = ({
         if (showModal === 'add-link') {
           await addLink(form.sid, form.subsid, form.name.trim(), check.normalizedUrl, {
             nameEn: form.nameEn.trim() || null,
-            description: form.description.trim() || null
+            description: form.description.trim() || null,
+            resolvedGapTerm: modalData?.resolvedGapTerm || null
           });
         } else {
           await updateItem('link', modalData.id, form.name.trim(), check.normalizedUrl, null, {
@@ -394,11 +396,25 @@ const Modal = ({
   updateItem,
   reportLinkBroken,
   onCatalogChanged,
+  onCreateLinkFromGap,
+  onNavigate,
   onAuthSuccess,
   isSuperAdmin = false,
   lang
 }) => {
   if (!showModal) return null;
+
+  if (showModal === 'quick-guide') {
+    return (
+      <QuickGuideModal
+        onClose={() => setShowModal(null)}
+        onNavigate={(target) => {
+          if (onNavigate) onNavigate(target);
+        }}
+        lang={lang}
+      />
+    );
+  }
 
   if (showModal === 'accuris-guide') {
     return <AccurisGuideModal setShowModal={setShowModal} lang={lang} />;
@@ -411,8 +427,11 @@ const Modal = ({
   if (showModal === 'link-activity') {
     return (
       <LinkActivityModal
+        initialTab={modalData?.initialTab || 'radar'}
+        sectors={sectors}
         onClose={() => setShowModal(null)}
         onCatalogChanged={onCatalogChanged}
+        onCreateLinkFromGap={onCreateLinkFromGap}
         isSuperAdmin={isSuperAdmin}
         lang={lang}
       />

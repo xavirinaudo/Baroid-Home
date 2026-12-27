@@ -31,6 +31,12 @@ import {
     updateHubSubsector,
     archiveHubSubsector
 } from './services/linksHubApi';
+import { matchesSmartSearch } from './utils/smartSearch';
+import {
+    recordUsageHit,
+    fetchTopUsagePublic,
+    updateSearchGapStatus
+} from './services/telemetryApi';
 
 /* global __APP_VERSION__ */
 const CURRENT_CODE_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
@@ -182,13 +188,14 @@ const App = () => {
     const [activeSector, setActiveSector] = useState(() => {
         try {
             const savedSec = localStorage.getItem('baroid_active_sector_v1');
-            const builtIns = ['favorites', 'calculator', 'formulation', 'inventory', 'piletas', 'warehouse'];
+            const builtIns = ['home', 'favorites', 'calculator', 'formulation', 'inventory', 'piletas', 'warehouse'];
             if (savedSec && (builtIns.includes(savedSec) || hubCatalog.some((s) => s.id === savedSec))) {
                 return savedSec;
             }
         } catch (e) {}
-        return hubCatalog[0]?.id || 'sec_hr';
+        return 'home';
     });
+    const [topUsage, setTopUsage] = useState([]);
     const [requestedCalcTab, setRequestedCalcTab] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -514,6 +521,9 @@ const App = () => {
             setHubCatalog(res.sectors);
             setHubSyncSource(res.source || 'cloud');
         }
+        fetchTopUsagePublic(12).then((rows) => {
+            if (Array.isArray(rows)) setTopUsage(rows);
+        }).catch(() => {});
     }, []);
 
     useEffect(() => {
@@ -735,22 +745,29 @@ const App = () => {
         );
     };
 
-    // GA4 section_navigated tracking for main tabs
+    // GA4 section_navigated + Radar usage tracking for main tabs
     useEffect(() => {
         let sectionName = activeSector;
         // Map sectors to user-friendly technical names
-        if (activeSector === 'favorites') {
+        if (activeSector === 'home') {
+            sectionName = 'home_hub';
+        } else if (activeSector === 'favorites') {
             sectionName = 'favorites';
         } else if (activeSector === 'calculator') {
             sectionName = 'fluid_calculators';
+            recordUsageHit('module', 'calculator', 'Calculadora de Fluido');
         } else if (activeSector === 'formulation') {
             sectionName = 'fluid_formulation';
+            recordUsageHit('module', 'formulation', 'Formulación de Fluido');
         } else if (activeSector === 'inventory') {
             sectionName = 'inventory_reconciliation';
+            recordUsageHit('module', 'inventory', 'Conciliación WellSight');
         } else if (activeSector === 'piletas') {
             sectionName = 'mud_pit_system';
+            recordUsageHit('module', 'piletas', 'Sistema de Piletas');
         } else if (activeSector === 'warehouse') {
             sectionName = 'warehouse_lots';
+            recordUsageHit('module', 'warehouse', 'Almacén y Lotes');
         } else {
             // Map sector IDs to clean names
             switch (activeSector) {
@@ -896,6 +913,7 @@ const App = () => {
                     link_category: category
                 });
             }
+            recordUsageHit('link', lid, foundLink.name_es || foundLink.name);
         }
 
         setLastUsedLinks((prev) => ({ ...prev, [lid]: Date.now() }));
@@ -961,16 +979,37 @@ const App = () => {
     };
 
     const addLink = async (_sid, subsid, name, url, extra = {}) => {
-        await createHubLink({
+        const created = await createHubLink({
             subsectorId: subsid,
             nameEs: name,
             nameEn: extra.nameEn,
             url,
             description: extra.description
         });
+        if (extra.resolvedGapTerm) {
+            updateSearchGapStatus(extra.resolvedGapTerm, 'resolved', {
+                resolvedLinkId: created?.id || null,
+                resolvedByName: cloudProfile?.full_name || cloudUser?.email || ''
+            }).catch(() => {});
+        }
         await refreshHubCatalog();
-        showHubToast(lang === 'en' ? `✓ "${name}" published live for everyone.` : `✓ "${name}" publicado en vivo para todos.`);
+        showHubToast(
+            extra.resolvedGapTerm
+                ? (lang === 'en' ? `✓ "${name}" published & resolved in Usage Radar.` : `✓ "${name}" publicado y resuelto en el Radar de Uso.`)
+                : (lang === 'en' ? `✓ "${name}" published live for everyone.` : `✓ "${name}" publicado en vivo para todos.`)
+        );
     };
+
+    const handleCreateLinkFromGap = useCallback((gap) => {
+        if (!gap) return;
+        setModalData({
+            sid: sectors[0]?.id || '',
+            subsid: sectors[0]?.subsectors?.[0]?.id || '',
+            name: gap.sample_query || gap.term_normalized || '',
+            resolvedGapTerm: gap.term_normalized
+        });
+        setShowModal('add-link');
+    }, [sectors]);
 
     const reportLinkBroken = async (linkId, note = '') => {
         await reportHubLinkBroken(linkId, note);
@@ -1028,7 +1067,7 @@ const App = () => {
                 color: '#CC0000',
                 subsectors: [{ id: 'fs1', name: translateText('Documentos Destacados', lang), links: favoritesList }]
             }];
-        } else if (activeSector === 'calculator' || activeSector === 'inventory' || activeSector === 'piletas' || activeSector === 'formulation') {
+        } else if (activeSector === 'home' || activeSector === 'calculator' || activeSector === 'inventory' || activeSector === 'piletas' || activeSector === 'formulation' || activeSector === 'warehouse') {
             data = [];
         } else {
             data = sectors.filter(s => s.id === activeSector);
@@ -1041,25 +1080,31 @@ const App = () => {
         };
 
         if (searchQuery && searchQuery.trim() !== '') {
-            const q = searchQuery.toLowerCase().trim();
             data = sectors.map(s => {
-                const secTranslated = resolveLabel(s).toLowerCase();
+                const secTranslated = resolveLabel(s);
                 return {
                     ...s,
                     subsectors: (s.subsectors || []).map(sub => {
-                        const subTranslated = resolveLabel(sub).toLowerCase();
+                        const subTranslated = resolveLabel(sub);
                         return {
                             ...sub,
                             links: (sub.links || []).filter(l => {
-                                const linkTranslated = resolveLabel(l).toLowerCase();
-                                return (
-                                    String(l.name_es || l.name || '').toLowerCase().includes(q) ||
-                                    linkTranslated.includes(q) ||
-                                    String(l.description || '').toLowerCase().includes(q) ||
-                                    String(sub.name_es || sub.name || '').toLowerCase().includes(q) ||
-                                    subTranslated.includes(q) ||
-                                    String(s.name_es || s.name || '').toLowerCase().includes(q) ||
-                                    secTranslated.includes(q)
+                                const linkTranslated = resolveLabel(l);
+                                return matchesSmartSearch(
+                                    [
+                                        l.name_es,
+                                        l.name_en,
+                                        l.name,
+                                        linkTranslated,
+                                        l.description,
+                                        sub.name_es,
+                                        sub.name_en,
+                                        subTranslated,
+                                        s.name_es,
+                                        s.name_en,
+                                        secTranslated
+                                    ],
+                                    searchQuery
                                 );
                             })
                         };
@@ -1132,6 +1177,9 @@ const App = () => {
                     setShowModal={setShowModal}
                     setModalData={setModalData}
                     openProtectedModal={openProtectedModal}
+                    cloudUser={cloudUser}
+                    onOpenGuide={() => setShowModal('quick-guide')}
+                    onOpenRadar={() => openProtectedModal('link-activity', { initialTab: 'radar' })}
                     cardSize={cardSize}
                     setCardSize={setCardSize}
                     isMobileSidebarOpen={isMobileSidebarOpen}
@@ -1147,12 +1195,14 @@ const App = () => {
                     setSearchQuery={setSearchQuery}
                     requestedCalcTab={requestedCalcTab}
                     setRequestedCalcTab={setRequestedCalcTab}
+                    favoritesList={favoritesList}
                     favCalculators={favCalculators}
                     toggleFavCalculator={toggleFavCalculator}
                     padRecipes={padRecipes}
                     setPadRecipes={setPadRecipes}
                     profileSyncState={profileSyncState}
                     hubSyncSource={hubSyncSource}
+                    topUsage={topUsage}
                     cloudUser={cloudUser}
                     openProtectedModal={openProtectedModal}
                     sectors={sectors}
@@ -1185,6 +1235,11 @@ const App = () => {
                     updateItem={updateItem}
                     reportLinkBroken={reportLinkBroken}
                     onCatalogChanged={refreshHubCatalog}
+                    onCreateLinkFromGap={handleCreateLinkFromGap}
+                    onNavigate={(target) => {
+                        setActiveSector(target);
+                        setSearchQuery('');
+                    }}
                     onAuthSuccess={handleQuickAuthSuccess}
                     isSuperAdmin={cloudProfile?.global_role === 'super_admin'}
                     lang={lang}

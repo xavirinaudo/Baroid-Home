@@ -4,6 +4,7 @@ import { translations } from '../data/translations';
 import WellboreVolumetrics from './WellboreVolumetrics';
 import TripSheetMonitor from './TripSheetMonitor';
 import SolidsControlAudit from './SolidsControlAudit';
+import { recordUsageHit } from '../services/telemetryApi';
 
 const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubTab, onConsumeRequestedSubTab, favCalculators = [], toggleFavCalculator }) => {
   const t = translations[lang] || translations['es'];
@@ -51,6 +52,9 @@ const FluidCalculator = ({ isEditing, lang, unitMode, setUnitMode, requestedSubT
     try {
       localStorage.setItem('baroid_fluid_calc_active_subtab_v2', activeSubTab);
     } catch (e) {}
+    if (activeSubTab) {
+      recordUsageHit('calculator', activeSubTab, getTabLabel(activeSubTab) || activeSubTab);
+    }
   }, [activeSubTab]);
 
   // Navegación directa desde el Buscador Universal

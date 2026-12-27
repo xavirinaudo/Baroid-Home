@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import Icon from './Icon';
 import GreetingDashboard from './GreetingDashboard';
+import HomeHub from './HomeHub';
 import FluidCalculator from './FluidCalculator';
 import InventoryConciliation from './InventoryConciliation';
 import PiletasSystem from './PiletasSystem';
 import FluidFormulation from './FluidFormulation';
 import WarehouseLotsSystem from './WarehouseLotsSystem';
 import { translations, translateText } from '../data/translations';
+import { matchesSmartSearch, stripAccents } from '../utils/smartSearch';
+import { recordSearchGap, recordUsageHit } from '../services/telemetryApi';
 
 const getDisplayUrl = (url) => {
     try {
@@ -105,12 +108,14 @@ const MainContent = ({
     setSearchQuery,
     requestedCalcTab,
     setRequestedCalcTab,
+    favoritesList = [],
     favCalculators = [],
     toggleFavCalculator,
     padRecipes = [],
     setPadRecipes,
     profileSyncState = 'local',
     hubSyncSource = 'cache',
+    topUsage = [],
     cloudUser = null,
     openProtectedModal,
     sectors,
@@ -147,48 +152,65 @@ const MainContent = ({
     }, [unitMode]);
 
     const [showMobileSearch, setShowMobileSearch] = useState(false);
+    const [activeSubFilter, setActiveSubFilter] = useState('all');
+
+    useEffect(() => {
+        setActiveSubFilter('all');
+    }, [activeSector]);
 
     const t = translations[lang] || translations['es'];
     const isSearching = Boolean(searchQuery && searchQuery.trim() !== '');
+    const isHome = activeSector === 'home';
     const isTechnicalModule = ['calculator', 'formulation', 'inventory', 'piletas', 'warehouse'].includes(activeSector);
 
-    // Índice de Búsqueda Universal (Calculadoras + Módulos Operativos) accesible desde CUALQUIER pestaña
-    const normalizedQ = (searchQuery || '').toLowerCase().trim();
+    // Índice de Búsqueda Universal Inteligente (sin tildes + sinónimos técnicos ES/EN)
     const calcDirectory = [
-        { id: 'volumetrics', label: t.tabWellVol || 'Volúmenes de Pozo & Bomba', icon: 'cylinder', kw: 'volumen pozo casing anular emboladas bomba strokes fondo arriba superficie trepano wellbore' },
+        { id: 'volumetrics', label: t.tabWellVol || 'Volúmenes de Pozo & Bomba', icon: 'cylinder', kw: 'volumen pozo casing anular emboladas bomba strokes fondo arriba superficie trepano wellbore displacement' },
         { id: 'mixing', label: t.tabMixing || 'Mezcla (Balance Masa)', icon: 'blend', kw: 'mezcla balance masa blending volumenes densidades densificar mixing' },
-        { id: 'rheology', label: t.tabRheology || 'Perfil Reológico', icon: 'trending-up', kw: 'reologia vp yp tau0 fann lecturas 600 300 6 3 herschel bulkley geles rheology' },
-        { id: 'barite', label: t.tabBarite || 'Ajuste de Densidad', icon: 'arrow-up-circle', kw: 'barita densidad peso lodo fluido subir densificar densificacion bolsones weight up barite' },
+        { id: 'rheology', label: t.tabRheology || 'Perfil Reológico', icon: 'trending-up', kw: 'reologia vp yp tau0 fann lecturas 600 300 6 3 herschel bulkley geles rheology viscometer' },
+        { id: 'barite', label: t.tabBarite || 'Ajuste de Densidad', icon: 'arrow-up-circle', kw: 'barita densidad peso lodo fluido subir densificar densificacion bolsones weight up barite mud weight' },
         { id: 'lgs_retort', label: t.tabLgsRetort || 'Cálculo LGS y WPS', icon: 'percent', kw: 'lgs wps retorta solidos baja gravedad salinidad cloruros cacl2 agua aceite retort' },
-        { id: 'wps_adjust', label: t.tabWpsAdjust || 'Ajuste de WPS', icon: 'zap', kw: 'wps salinidad cloruro calcio salmuera ajustar ppm salinity' },
+        { id: 'wps_adjust', label: t.tabWpsAdjust || 'Ajuste de WPS', icon: 'zap', kw: 'wps salinidad cloruro calcio salmuera ajustar ppm salinity brine' },
         { id: 'owr', label: t.tabOwr || 'Relación Aceite/Agua', icon: 'droplets', kw: 'owr relacion aceite agua gasoil diesel oil water ratio' },
         { id: 'lgs', label: t.tabLgs || 'Dilución LGS', icon: 'sliders', kw: 'dilucion lgs solidos diluyente refrescamiento dilution' },
         { id: 'slug', label: t.tabSlug || 'Píldoras (Slugs)', icon: 'flask-conical', kw: 'pildora slug bache seco pesada maniobra sondeo pill' },
         { id: 'trip_sheet', label: t.tabTripSheet || 'Planilla de Llenado', icon: 'clipboard-list', kw: 'trip sheet tank planilla llenado maniobra desplazamiento ganancia perdida' },
-        { id: 'solids_audit', label: t.tabSolidsAudit || 'Control de Sólidos', icon: 'filter', kw: 'ecs control solidos zarandas centrifugas eficiencia corte solids' },
+        { id: 'solids_audit', label: t.tabSolidsAudit || 'Control de Sólidos', icon: 'filter', kw: 'ecs control solidos zarandas centrifugas eficiencia corte solids shaker centrifuge' },
         { id: 'fit', label: t.tabFit || 'Integridad (FIT)', icon: 'shield-check', kw: 'fit lot integridad zapato emw presion prueba formacion integrity' },
         { id: 'eng', label: t.tabEng || 'Hidrostática & Capacidad', icon: 'droplet', kw: 'hidrostatica presion capacidad gradiente fondo hydrostatic' },
         { id: 'pfmf', label: t.tabPfMf || 'Pf/Mf & Tratamiento', icon: 'beaker', kw: 'pf mf titulacion alcalinidad cal carbonatos bicarbonato soda ash lime' },
         { id: 'conv', label: t.tabConv || 'Conversor de Unidades', icon: 'repeat', kw: 'conversor unidades ppg sg gl bbl m3 psi bar gpm lmin converter' }
     ];
     const moduleDirectory = [
+        { id: 'home', label: lang === 'en' ? 'Home Hub' : 'Inicio', icon: 'home', kw: 'inicio home principal resumen menu portada' },
         { id: 'calculator', label: t.fluidCalculator || 'Calculadora de Fluido', icon: 'calculator', kw: 'calculadora fluidos calculos ingenieria calculator' },
-        { id: 'formulation', label: t.tabFormulation || 'Formulación de Fluido', icon: 'beaker', kw: 'formulacion receta obm wbm salmuera preparar sistema formulation' },
+        { id: 'formulation', label: t.tabFormulation || 'Formulación de Fluido', icon: 'beaker', kw: 'formulacion receta obm wbm salmuera preparar sistema formulation pad' },
         { id: 'inventory', label: t.inventoryReconciliation || 'Conciliación de Inventario', icon: 'clipboard-check', kw: 'conciliacion inventario wellsight cierre fisico barita silo reconciliation' },
         { id: 'piletas', label: t.mudPitSystem || 'Sistema de Piletas', icon: 'layout', kw: 'piletas tanques volumen activo reserva succion pits' },
-        { id: 'warehouse', label: t.warehouseLotsTitle || 'Almacén y Lotes', icon: 'package', kw: 'almacen lotes pallets stock quimicos barita silos mapa warehouse' },
+        { id: 'warehouse', label: t.warehouseLotsTitle || 'Almacén y Lotes', icon: 'package', kw: 'almacen lotes pallets stock quimicos barita silos mapa warehouse lmp' },
         { id: 'favorites', label: t.favorites || 'Favoritos', icon: 'heart', kw: 'favoritos destacados links favorites' }
     ];
     const matchedCalcs = isSearching
-        ? calcDirectory.filter((c) => c.label.toLowerCase().includes(normalizedQ) || c.kw.includes(normalizedQ))
+        ? calcDirectory.filter((c) => matchesSmartSearch([c.label, c.kw], searchQuery))
         : [];
     const matchedModules = isSearching
-        ? moduleDirectory.filter((m) => m.label.toLowerCase().includes(normalizedQ) || m.kw.includes(normalizedQ))
+        ? moduleDirectory.filter((m) => matchesSmartSearch([m.label, m.kw], searchQuery))
         : [];
     const totalSearchMatches =
         matchedCalcs.length +
         matchedModules.length +
         displaySectors.reduce((acc, s) => acc + s.subsectors.reduce((a2, sub) => a2 + sub.links.length, 0), 0);
+
+    // Radar Inteligente: registra búsquedas sin resultados con debounce 1200ms (solo >= 3 letras)
+    useEffect(() => {
+        if (!isSearching || totalSearchMatches > 0) return;
+        const clean = stripAccents(searchQuery);
+        if (clean.length < 3) return;
+        const timer = setTimeout(() => {
+            recordSearchGap(searchQuery);
+        }, 1200);
+        return () => clearTimeout(timer);
+    }, [isSearching, totalSearchMatches, searchQuery]);
 
     const brokenLinksCount = React.useMemo(() => {
         let count = 0;
@@ -276,7 +298,7 @@ const MainContent = ({
                         <Icon name="globe" size={15} className="text-halliburton-red" />
                         <span>{lang.toUpperCase()}</span>
                     </button>
-                    {(!isTechnicalModule || isSearching) && (
+                    {(!isTechnicalModule && !isHome || isSearching) && (
                         <button
                             onClick={() => setCardSize(cardSize === 'large' ? 'small' : 'large')}
                             className="p-2 bg-zinc-50 dark:bg-slate-800 rounded-xl text-zinc-500 dark:text-zinc-400"
@@ -333,7 +355,7 @@ const MainContent = ({
                         <Icon name="globe" size={18} className="text-halliburton-red" />
                         <span>{lang.toUpperCase()}</span>
                     </button>
-                    {(!isTechnicalModule || isSearching) && (
+                    {(!isTechnicalModule && !isHome || isSearching) && (
                         <div className="flex bg-white/85 dark:bg-slate-900/85 backdrop-blur-md p-1 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-lg">
                             <button
                                 onClick={() => setCardSize('large')}
@@ -398,7 +420,7 @@ const MainContent = ({
                     </div>
                 )}
 
-                {(activeSector !== 'warehouse' || isSearching) && (
+                {(activeSector !== 'warehouse' || isSearching) && (!isHome || isSearching) && (
                     <header className={isTechnicalModule && !isSearching ? "mb-5 lg:mb-6" : "mb-8 lg:mb-10"}>
                         {(!isSearching && activeSector !== 'favorites' && !isTechnicalModule) && <GreetingDashboard lang={lang} />}
                         {isSearching ? (
@@ -469,11 +491,11 @@ const MainContent = ({
 
                                         <button
                                             type="button"
-                                            onClick={() => openLinkAction('link-activity', {})}
+                                            onClick={() => openLinkAction('link-activity', { initialTab: 'audit' })}
                                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 dark:bg-slate-800/80 dark:hover:bg-slate-700 border border-zinc-200 dark:border-slate-700 text-zinc-700 dark:text-slate-200 text-[11px] font-black uppercase tracking-wider transition-colors"
                                         >
                                             <Icon name="history" size={13} className="text-halliburton-red" />
-                                            <span>{lang === 'en' ? 'Activity & Trash' : 'Novedades & Papelera'}</span>
+                                            <span>{lang === 'en' ? 'Activity & Radar' : 'Radar & Novedades'}</span>
                                             {brokenLinksCount > 0 && (
                                                 <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black">
                                                     {brokenLinksCount}
@@ -515,6 +537,7 @@ const MainContent = ({
                                             key={c.id}
                                             type="button"
                                             onClick={() => {
+                                                recordUsageHit('calculator', c.id, c.label);
                                                 if (setActiveSector) setActiveSector('calculator');
                                                 if (setRequestedCalcTab) setRequestedCalcTab(c.id);
                                                 if (setSearchQuery) setSearchQuery('');
@@ -566,21 +589,73 @@ const MainContent = ({
                         )}
 
                         {totalSearchMatches === 0 && (
-                            <div className="p-10 rounded-3xl bg-white dark:bg-[#151c2c] border border-dashed border-zinc-300 dark:border-slate-700 text-center space-y-3">
-                                <p className="text-sm font-bold text-zinc-500 dark:text-slate-400">
-                                    {lang === 'es'
-                                        ? `No encontramos resultados para "${searchQuery}".`
-                                        : `No results found for "${searchQuery}".`}
-                                </p>
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQuery && setSearchQuery('')}
-                                    className="px-4 py-2 rounded-xl btn-primary text-xs font-black uppercase tracking-wider"
-                                >
-                                    {lang === 'es' ? 'Limpiar búsqueda' : 'Clear search'}
-                                </button>
+                            <div className="p-8 sm:p-10 rounded-3xl bg-white dark:bg-[#151c2c] border border-dashed border-zinc-300 dark:border-slate-700 text-center space-y-4">
+                                <div className="space-y-1">
+                                    <p className="text-sm font-black text-zinc-700 dark:text-slate-200">
+                                        {lang === 'es'
+                                            ? `No encontramos resultados para "${searchQuery}".`
+                                            : `No results found for "${searchQuery}".`}
+                                    </p>
+                                    <p className="text-xs font-semibold text-zinc-400">
+                                        {lang === 'es'
+                                            ? 'Esta búsqueda se registra en el Radar de Uso para que el equipo detecte qué enlaces faltan.'
+                                            : 'This query is logged anonymously in the Usage Radar so the team knows what links are missing.'}
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            openLinkAction('add-link', {
+                                                sid: sectors[0]?.id || '',
+                                                subsid: sectors[0]?.subsectors?.[0]?.id || '',
+                                                name: searchQuery.trim(),
+                                                resolvedGapTerm: stripAccents(searchQuery)
+                                            })
+                                        }
+                                        className="px-4 py-2.5 rounded-xl btn-primary text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
+                                    >
+                                        <Icon name="plus" size={14} />
+                                        <span>
+                                            {lang === 'es'
+                                                ? '¿Tenés este enlace? Aportarlo al Hub'
+                                                : 'Have this link? Add it to the Hub'}
+                                        </span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery && setSearchQuery('')}
+                                        className="px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-black uppercase tracking-wider text-zinc-700 dark:text-slate-200"
+                                    >
+                                        {lang === 'es' ? 'Limpiar búsqueda' : 'Clear search'}
+                                    </button>
+                                </div>
                             </div>
                         )}
+                    </div>
+                )}
+
+                {/* Pantalla de Inicio Inteligente (HomeHub) */}
+                {isHome && !isSearching && (
+                    <div className="lg:pt-12">
+                        <HomeHub
+                            sectors={sectors}
+                            favoritesList={favoritesList}
+                            favCalculators={favCalculators}
+                            calcDirectory={calcDirectory}
+                            topUsage={topUsage}
+                            hubSyncSource={hubSyncSource}
+                            cloudUser={cloudUser}
+                            searchQuery={searchQuery}
+                            setSearchQuery={setSearchQuery}
+                            setActiveSector={setActiveSector}
+                            setRequestedCalcTab={setRequestedCalcTab}
+                            trackLinkClick={trackLinkClick}
+                            openProtectedModal={openLinkAction}
+                            setShowModal={setShowModal}
+                            setModalData={setModalData}
+                            lang={lang}
+                        />
                     </div>
                 )}
 
@@ -691,9 +766,47 @@ const MainContent = ({
                 )}
 
                 <div className="space-y-16">
-                    {(!isTechnicalModule || isSearching) && displaySectors.map(sec => (
+                    {((!isTechnicalModule && !isHome) || isSearching) && displaySectors.map(sec => {
+                        const visibleSubsectors =
+                            !isSearching && activeSector !== 'favorites' && activeSubFilter !== 'all'
+                                ? sec.subsectors.filter((sub) => sub.id === activeSubFilter)
+                                : sec.subsectors;
+                        const totalSecLinks = sec.subsectors.reduce((acc, sub) => acc + (sub.links || []).length, 0);
+
+                        return (
                         <div key={sec.id} className="space-y-10 animate-fade-in">
-                            {sec.subsectors.map(sub => (
+                            {/* Chips de Salto / Filtro Rápido por Categoría dentro de pestañas de enlaces */}
+                            {!isSearching && activeSector !== 'favorites' && sec.subsectors.length > 1 && (
+                                <div className="flex flex-wrap items-center gap-2 -mb-4">
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveSubFilter('all')}
+                                        className={`px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider transition-all border ${
+                                            activeSubFilter === 'all'
+                                                ? 'bg-halliburton-red text-white border-halliburton-red shadow-sm'
+                                                : 'bg-white dark:bg-[#151c2c] text-zinc-600 dark:text-slate-300 border-zinc-200 dark:border-slate-800 hover:border-halliburton-red/60'
+                                        }`}
+                                    >
+                                        {lang === 'en' ? 'All' : 'Todos'} ({totalSecLinks})
+                                    </button>
+                                    {sec.subsectors.map((sub) => (
+                                        <button
+                                            key={`chip-${sub.id}`}
+                                            type="button"
+                                            onClick={() => setActiveSubFilter(sub.id)}
+                                            className={`px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider transition-all border ${
+                                                activeSubFilter === sub.id
+                                                    ? 'bg-halliburton-red text-white border-halliburton-red shadow-sm'
+                                                    : 'bg-white dark:bg-[#151c2c] text-zinc-600 dark:text-slate-300 border-zinc-200 dark:border-slate-800 hover:border-halliburton-red/60'
+                                            }`}
+                                        >
+                                            {sub.name} ({(sub.links || []).length})
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+
+                            {visibleSubsectors.map(sub => (
                                 <section key={sub.id} className="group/sub">
                                     <div className="flex items-center justify-between gap-2 mb-6 border-b-2 border-zinc-100 dark:border-zinc-800 pb-3 flex-wrap">
                                         <h3 className="text-xl lg:text-2xl font-extrabold text-zinc-800 dark:text-zinc-200 uppercase italic flex items-center gap-3 tracking-tight">
@@ -896,7 +1009,8 @@ const MainContent = ({
                                 </section>
                             ))}
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
             </div>
             <div className="mt-16 pb-8 flex justify-center items-center gap-2 opacity-30 hover:opacity-100 transition-opacity">

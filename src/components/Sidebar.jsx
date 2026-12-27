@@ -24,6 +24,9 @@ const Sidebar = ({
   setShowModal,
   setModalData,
   openProtectedModal,
+  cloudUser = null,
+  onOpenGuide,
+  onOpenRadar,
   isMobileSidebarOpen,
   setIsMobileSidebarOpen,
   lang
@@ -132,6 +135,15 @@ const Sidebar = ({
 
       {/* Menú Principal */}
       <div className="flex-1 overflow-y-auto custom-scrollbar px-3 space-y-1 pb-8">
+        <button
+          onClick={() => { setActiveSector('home'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
+          className={navBtnClass(activeSector === 'home' && !searchQuery)}
+          title={lang === 'en' ? 'Home Hub' : 'Inicio'}
+        >
+          <Icon name="home" size={17} className="shrink-0" />
+          <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{lang === 'en' ? 'Home' : 'Inicio'}</span>
+        </button>
+
         <button
           onClick={() => { setActiveSector('favorites'); setSearchQuery(''); setIsMobileSidebarOpen(false); }}
           className={`${navBtnClass(activeSector === 'favorites' && !searchQuery)} relative`}
@@ -244,8 +256,32 @@ const Sidebar = ({
         ))}
       </div>
 
-      {/* Footer Admin */}
-      <div className={`border-t border-zinc-100 dark:border-zinc-800 space-y-2.5 bg-white dark:bg-transparent ${collapsed ? 'p-3' : 'p-4'}`}>
+      {/* Footer Admin + Radar + Guía Rápida */}
+      <div className={`border-t border-zinc-100 dark:border-zinc-800 space-y-2 bg-white dark:bg-transparent ${collapsed ? 'p-3' : 'p-4'}`}>
+        <div className={`grid gap-1.5 ${collapsed ? 'grid-cols-1' : 'grid-cols-2'}`}>
+          {onOpenRadar && (
+            <button
+              type="button"
+              onClick={() => { onOpenRadar(); setIsMobileSidebarOpen(false); }}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider bg-zinc-50 hover:bg-halliburton-red hover:text-white dark:bg-slate-800/70 dark:hover:bg-halliburton-red text-zinc-600 dark:text-slate-300 border border-zinc-200 dark:border-slate-700 transition-colors"
+              title={lang === 'en' ? 'Usage & Search Radar' : 'Radar de Uso y Búsquedas'}
+            >
+              <Icon name="bar-chart-2" size={13} />
+              <span className={collapsed ? 'lg:hidden' : ''}>{lang === 'en' ? 'Radar' : 'Radar'}</span>
+            </button>
+          )}
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={() => { onOpenGuide(); setIsMobileSidebarOpen(false); }}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider bg-zinc-50 hover:bg-zinc-200 dark:bg-slate-800/70 dark:hover:bg-slate-700 text-zinc-600 dark:text-slate-300 border border-zinc-200 dark:border-slate-700 transition-colors"
+              title={lang === 'en' ? '30-second Quick Guide' : 'Guía Rápida (30s)'}
+            >
+              <Icon name="help-circle" size={13} className="text-halliburton-red" />
+              <span className={collapsed ? 'lg:hidden' : ''}>{lang === 'en' ? 'Guide' : 'Guía'}</span>
+            </button>
+          )}
+        </div>
         <button
           onClick={() => setIsEditing(!isEditing)}
           className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
