@@ -1,18 +1,36 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import MainContent from './components/MainContent';
 import Modal from './components/Modal';
 import FloatingNotes from './components/FloatingNotes';
 import UpdateModal from './components/UpdateModal';
+import Icon from './components/Icon';
 import { INITIAL_DATA_REFINED } from './data/initialData';
 import { translations, translateText } from './data/translations';
 import { supabase } from './services/supabaseClient';
+import { fetchMyProfile } from './services/warehouseApi';
 import {
     fetchUserPreferences,
     upsertUserPreferences,
     subscribeUserPreferences,
     isProfileSyncDirty
 } from './services/profileSync';
+import {
+    loadCachedHubCatalog,
+    buildSeedFallbackTree,
+    fetchHubCatalog,
+    subscribeHubCatalog,
+    createHubLink,
+    updateHubLink,
+    archiveHubLink,
+    reportHubLinkBroken,
+    createHubSector,
+    updateHubSector,
+    archiveHubSector,
+    createHubSubsector,
+    updateHubSubsector,
+    archiveHubSubsector
+} from './services/linksHubApi';
 
 /* global __APP_VERSION__ */
 const CURRENT_CODE_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
@@ -88,29 +106,88 @@ const mergeData = (localSectors, defaultSectors) => {
     return merged;
 };
 
+const extractLegacyPersonalState = () => {
+    const favIds = [];
+    const lastUsed = {};
+    try {
+        const saved = localStorage.getItem('baroid_hub_data_v6');
+        if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+                parsed.forEach((s) =>
+                    (s.subsectors || []).forEach((sub) =>
+                        (sub.links || []).forEach((l) => {
+                            if (l.isFavorite) favIds.push(l.id);
+                            if (l.lastUsed > 0) lastUsed[l.id] = l.lastUsed;
+                        })
+                    )
+                );
+            }
+        }
+    } catch (e) {}
+    return { favIds, lastUsed };
+};
+
 const App = () => {
     const [lang, setLang] = useState(() => localStorage.getItem('baroid_lang') || 'es');
     const [showUpdateModal, setShowUpdateModal] = useState(false);
     const [updateInfo, setUpdateInfo] = useState(null);
     const [showUpdateBanner, setShowUpdateBanner] = useState(false);
-    const [sectors, setSectors] = useState(() => {
-        const saved = localStorage.getItem('baroid_hub_data_v6');
-        if (!saved) return INITIAL_DATA_REFINED;
+
+    // CAPA GLOBAL COMPARTIDA: Catálogo de sectores, subsectores y enlaces en tiempo real (Supabase + Caché Offline)
+    const [hubCatalog, setHubCatalog] = useState(() => loadCachedHubCatalog() || buildSeedFallbackTree());
+    const [hubSyncSource, setHubSyncSource] = useState('cache'); // 'cloud' | 'cache' | 'offline_cache' | 'fallback'
+
+    // CAPA PERSONAL: Favoritos (♥) y Recientes por link.id (sincronizados por perfil en user_preferences)
+    const [favoriteLinkIds, setFavoriteLinkIds] = useState(() => {
         try {
-            return JSON.parse(saved);
-        } catch (e) {
-            return INITIAL_DATA_REFINED;
-        }
+            const raw = localStorage.getItem('baroid_fav_link_ids_v1');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed;
+            }
+        } catch (e) {}
+        return extractLegacyPersonalState().favIds;
     });
+    const [lastUsedLinks, setLastUsedLinks] = useState(() => {
+        try {
+            const raw = localStorage.getItem('baroid_last_used_links_v1');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') return parsed;
+            }
+        } catch (e) {}
+        return extractLegacyPersonalState().lastUsed;
+    });
+
+    // CRUCE DE DATOS: Catálogo Global + Capa Personal por link.id estable
+    const sectors = useMemo(() => {
+        const favSet = new Set(favoriteLinkIds);
+        return hubCatalog.map((sec) => ({
+            ...sec,
+            name: sec.name_es || sec.name,
+            subsectors: (sec.subsectors || []).map((sub) => ({
+                ...sub,
+                name: sub.name_es || sub.name,
+                links: (sub.links || []).map((l) => ({
+                    ...l,
+                    name: l.name_es || l.name,
+                    isFavorite: favSet.has(l.id),
+                    lastUsed: lastUsedLinks[l.id] || 0
+                }))
+            }))
+        }));
+    }, [hubCatalog, favoriteLinkIds, lastUsedLinks]);
+
     const [activeSector, setActiveSector] = useState(() => {
         try {
             const savedSec = localStorage.getItem('baroid_active_sector_v1');
             const builtIns = ['favorites', 'calculator', 'formulation', 'inventory', 'piletas', 'warehouse'];
-            if (savedSec && (builtIns.includes(savedSec) || sectors.some((s) => s.id === savedSec))) {
+            if (savedSec && (builtIns.includes(savedSec) || hubCatalog.some((s) => s.id === savedSec))) {
                 return savedSec;
             }
         } catch (e) {}
-        return sectors[0]?.id || 'sec_hr';
+        return hubCatalog[0]?.id || 'sec_hr';
     });
     const [requestedCalcTab, setRequestedCalcTab] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
@@ -143,6 +220,8 @@ const App = () => {
         }
     });
     const [cloudUser, setCloudUser] = useState(null);
+    const [cloudProfile, setCloudProfile] = useState(null);
+    const [hubToast, setHubToast] = useState(null);
     const [profileSyncState, setProfileSyncState] = useState('local'); // 'local' | 'syncing' | 'synced' | 'offline'
     const [isAppOffline, setIsAppOffline] = useState(() =>
         typeof navigator !== 'undefined' ? navigator.onLine === false : false
@@ -154,6 +233,14 @@ const App = () => {
     const suppressCloudPushRef = useRef(false);
     const clientDeviceIdRef = useRef(`dev_${Math.random().toString(36).slice(2, 10)}`);
     const latestSyncPayloadRef = useRef(null);
+    const pendingAuthActionRef = useRef(null);
+
+    const showHubToast = useCallback((text) => {
+        setHubToast({ text, id: Date.now() });
+        setTimeout(() => {
+            setHubToast((prev) => (prev && Date.now() - prev.id >= 4200 ? null : prev));
+        }, 4500);
+    }, []);
 
     const resetToDefaults = () => {
         const confirmMsg = lang === 'es'
@@ -296,12 +383,8 @@ const App = () => {
             console.error('Error resguardando almacén previo a update:', e);
         }
 
-        // 1. Perform database merge
-        setSectors(prev => {
-            const merged = mergeData(prev, INITIAL_DATA_REFINED);
-            localStorage.setItem('baroid_hub_data_v6', JSON.stringify(merged));
-            return merged;
-        });
+        // 1. Refrescar catálogo desde la nube / caché
+        localStorage.removeItem('baroid_hub_cloud_catalog_v1');
         localStorage.setItem('baroid_app_version', CURRENT_CODE_VERSION);
         setShowUpdateBanner(false);
 
@@ -401,8 +484,12 @@ const App = () => {
     }, [lang]);
 
     useEffect(() => {
-        localStorage.setItem('baroid_hub_data_v6', JSON.stringify(sectors));
-    }, [sectors]);
+        try { localStorage.setItem('baroid_fav_link_ids_v1', JSON.stringify(favoriteLinkIds)); } catch (e) {}
+    }, [favoriteLinkIds]);
+
+    useEffect(() => {
+        try { localStorage.setItem('baroid_last_used_links_v1', JSON.stringify(lastUsedLinks)); } catch (e) {}
+    }, [lastUsedLinks]);
 
     useEffect(() => {
         try { localStorage.setItem('baroid_active_sector_v1', activeSector); } catch (e) {}
@@ -420,12 +507,52 @@ const App = () => {
         try { localStorage.setItem('baroid_pad_recipes_v1', JSON.stringify(padRecipes)); } catch (e) {}
     }, [padRecipes]);
 
+    // Cargar catálogo global de links desde Supabase + suscripción Realtime en vivo
+    const refreshHubCatalog = useCallback(async () => {
+        const res = await fetchHubCatalog();
+        if (Array.isArray(res?.sectors) && res.sectors.length > 0) {
+            setHubCatalog(res.sectors);
+            setHubSyncSource(res.source || 'cloud');
+        }
+    }, []);
+
+    useEffect(() => {
+        refreshHubCatalog();
+        const unsubHub = subscribeHubCatalog((ev) => {
+            refreshHubCatalog();
+            if (ev?.table === 'hub_links' && ev.newRow) {
+                const row = ev.newRow;
+                if (row.updated_by && row.updated_by === cloudUser?.id) return;
+                const actor = row.updated_by_name || row.created_by_name || (lang === 'en' ? 'A teammate' : 'Un colega');
+                const title = lang === 'en' ? (row.name_en || row.name_es) : row.name_es;
+                if (ev.eventType === 'INSERT') {
+                    showHubToast(lang === 'en' ? `🔗 ${actor} added "${title}"` : `🔗 ${actor} agregó "${title}"`);
+                } else if (ev.eventType === 'UPDATE') {
+                    if (row.archived_at) {
+                        showHubToast(lang === 'en' ? `🗂 ${actor} archived "${title}"` : `🗂 ${actor} archivó "${title}"`);
+                    } else if (row.health_status === 'broken_reported') {
+                        showHubToast(lang === 'en' ? `🚩 ${actor} flagged "${title}" as broken` : `🚩 ${actor} reportó caído "${title}"`);
+                    } else {
+                        showHubToast(lang === 'en' ? `🔗 ${actor} updated "${title}"` : `🔗 ${actor} actualizó "${title}"`);
+                    }
+                }
+            }
+        });
+
+        const onOnlineRefreshHub = () => refreshHubCatalog();
+        window.addEventListener('online', onOnlineRefreshHub);
+        return () => {
+            unsubHub();
+            window.removeEventListener('online', onOnlineRefreshHub);
+        };
+    }, [refreshHubCatalog, cloudUser?.id, lang, showHubToast]);
+
     // Mantener referencia actualizada del payload de perfil para flush inmediato al reconectar
     latestSyncPayloadRef.current = {
         notes,
         fav_calculators: favCalculators,
         pad_recipes: padRecipes,
-        shortcuts_data: { v: 1, sectors },
+        shortcuts_data: { v: 2, favoriteLinkIds, lastUsedLinks },
         ui_prefs: {
             darkMode,
             lang,
@@ -453,6 +580,19 @@ const App = () => {
         };
     }, []);
 
+    // Cargar perfil de usuario (para saber si es super_admin y mostrar nombre)
+    useEffect(() => {
+        if (!cloudUser?.id) {
+            setCloudProfile(null);
+            return;
+        }
+        let active = true;
+        fetchMyProfile(cloudUser.id)
+            .then((prof) => { if (active) setCloudProfile(prof); })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [cloudUser?.id]);
+
     // 2. Hidratación inicial + Suscripción Realtime + Re-sincronización al volver online
     useEffect(() => {
         if (!cloudUser?.id) {
@@ -473,8 +613,22 @@ const App = () => {
             if (typeof row.notes === 'string') setNotes(row.notes);
             if (Array.isArray(row.fav_calculators)) setFavCalculators(row.fav_calculators);
             if (Array.isArray(row.pad_recipes)) setPadRecipes(row.pad_recipes);
-            if (row.shortcuts_data && Array.isArray(row.shortcuts_data.sectors)) {
-                setSectors(mergeData(row.shortcuts_data.sectors, INITIAL_DATA_REFINED));
+            if (row.shortcuts_data) {
+                if (Array.isArray(row.shortcuts_data.favoriteLinkIds)) {
+                    setFavoriteLinkIds(row.shortcuts_data.favoriteLinkIds);
+                } else if (Array.isArray(row.shortcuts_data.sectors)) {
+                    // Compatibilidad retroactiva con formato v1
+                    const extractedFavs = [];
+                    row.shortcuts_data.sectors.forEach((s) =>
+                        (s.subsectors || []).forEach((sub) =>
+                            (sub.links || []).forEach((l) => { if (l.isFavorite) extractedFavs.push(l.id); })
+                        )
+                    );
+                    if (extractedFavs.length > 0) setFavoriteLinkIds(extractedFavs);
+                }
+                if (row.shortcuts_data.lastUsedLinks && typeof row.shortcuts_data.lastUsedLinks === 'object') {
+                    setLastUsedLinks(row.shortcuts_data.lastUsedLinks);
+                }
             }
             setTimeout(() => {
                 suppressCloudPushRef.current = false;
@@ -572,7 +726,7 @@ const App = () => {
         }, 900);
 
         return () => clearTimeout(timer);
-    }, [cloudUser?.id, notes, favCalculators, padRecipes, sectors, darkMode, lang, cardSize, sidebarCollapsed]);
+    }, [cloudUser?.id, notes, favCalculators, padRecipes, favoriteLinkIds, lastUsedLinks, darkMode, lang, cardSize, sidebarCollapsed]);
 
     const toggleFavCalculator = (tabId) => {
         if (!tabId) return;
@@ -702,13 +856,9 @@ const App = () => {
     };
 
     const toggleFavorite = (lid) => {
-        setSectors(prev => prev.map(s => ({
-            ...s,
-            subsectors: s.subsectors.map(sub => ({
-                ...sub,
-                links: sub.links.map(l => l.id === lid ? { ...l, isFavorite: !l.isFavorite } : l)
-            }))
-        })));
+        setFavoriteLinkIds((prev) =>
+            prev.includes(lid) ? prev.filter((id) => id !== lid) : [...prev, lid]
+        );
     };
 
     const trackLinkClick = (lid) => {
@@ -748,58 +898,109 @@ const App = () => {
             }
         }
 
-        setSectors(prev => prev.map(s => ({
-            ...s,
-            subsectors: s.subsectors.map(sub => ({
-                ...sub,
-                links: sub.links.map(l => l.id === lid ? { ...l, lastUsed: Date.now() } : l)
-            }))
-        })));
+        setLastUsedLinks((prev) => ({ ...prev, [lid]: Date.now() }));
     };
 
-    const updateItem = (target, id, newName, newUrl = null, newIcon = null) => {
-        setSectors(prev => prev.map(s => {
-            if (target === 'sector' && s.id === id) return { ...s, name: newName, icon: newIcon || s.icon };
-            return {
-                ...s,
-                subsectors: s.subsectors.map(sub => {
-                    if (target === 'subsector' && sub.id === id) return { ...sub, name: newName };
-                    return {
-                        ...sub,
-                        links: sub.links.map(l => {
-                            if (target === 'link' && l.id === id) return { ...l, name: newName, url: newUrl || l.url };
-                            return l;
-                        })
-                    };
-                })
-            };
-        }));
-        setShowModal(null);
+    // Abre un modal colaborativo verificando sesión; si no inició sesión, abre login rápido y luego continúa automático
+    const openProtectedModal = useCallback((modalType, data = {}) => {
+        if (!cloudUser) {
+            pendingAuthActionRef.current = { modalType, data };
+            setModalData({});
+            setShowModal('quick-auth');
+            showHubToast(
+                lang === 'en'
+                    ? 'Sign in with your ID to add, edit, or report shared links.'
+                    : 'Iniciá sesión con tu legajo para aportar, actualizar o reportar links.'
+            );
+            return;
+        }
+        setModalData(data);
+        setShowModal(modalType);
+    }, [cloudUser, lang, showHubToast]);
+
+    const handleQuickAuthSuccess = useCallback(() => {
+        const pending = pendingAuthActionRef.current;
+        pendingAuthActionRef.current = null;
+        if (pending) {
+            setTimeout(() => {
+                setModalData(pending.data || {});
+                setShowModal(pending.modalType);
+            }, 150);
+        }
+    }, []);
+
+    const updateItem = async (target, id, newName, newUrl = null, newIcon = null, extra = {}) => {
+        if (target === 'sector') {
+            await updateHubSector({ id, nameEs: newName, nameEn: extra.nameEn, icon: newIcon });
+        } else if (target === 'subsector') {
+            await updateHubSubsector({ id, nameEs: newName, nameEn: extra.nameEn });
+        } else if (target === 'link') {
+            await updateHubLink({
+                id,
+                subsectorId: extra.subsectorId,
+                nameEs: newName,
+                nameEn: extra.nameEn,
+                url: newUrl,
+                description: extra.description
+            });
+        }
+        await refreshHubCatalog();
+        showHubToast(lang === 'en' ? `✓ Updated "${newName}" live for everyone.` : `✓ "${newName}" actualizado en vivo para todos.`);
     };
 
-    const addSector = (name, icon) => {
-        setSectors(prev => [...prev, { id: 'sec_' + Date.now(), name, icon, color: '#CC0000', subsectors: [] }]);
-        setShowModal(null);
+    const addSector = async (name, icon, nameEn = null) => {
+        await createHubSector({ nameEs: name, nameEn, icon });
+        await refreshHubCatalog();
+        showHubToast(lang === 'en' ? `✓ Sector "${name}" added live.` : `✓ Sector "${name}" creado en vivo.`);
     };
 
-    const addSubsector = (sid, name) => {
-        setSectors(prev => prev.map(s => s.id === sid ? { ...s, subsectors: [...s.subsectors, { id: 'sub_' + Date.now(), name, links: [] }] } : s));
-        setShowModal(null);
+    const addSubsector = async (sid, name, nameEn = null) => {
+        await createHubSubsector({ sectorId: sid, nameEs: name, nameEn });
+        await refreshHubCatalog();
+        showHubToast(lang === 'en' ? `✓ Category "${name}" added live.` : `✓ Categoría "${name}" creada en vivo.`);
     };
 
-    const addLink = (sid, subsid, name, url) => {
-        setSectors(prev => prev.map(s => s.id === sid ? {
-            ...s, subsectors: s.subsectors.map(sub => sub.id === subsid ? { ...sub, links: [...sub.links, { id: 'l_' + Date.now(), name, url, isFavorite: false }] } : sub)
-        } : s));
-        setShowModal(null);
+    const addLink = async (_sid, subsid, name, url, extra = {}) => {
+        await createHubLink({
+            subsectorId: subsid,
+            nameEs: name,
+            nameEn: extra.nameEn,
+            url,
+            description: extra.description
+        });
+        await refreshHubCatalog();
+        showHubToast(lang === 'en' ? `✓ "${name}" published live for everyone.` : `✓ "${name}" publicado en vivo para todos.`);
     };
 
-    const deleteItem = (type, sid, subsid = null, lid = null) => {
-        const deleteConfirmMsg = translations[lang].deleteConfirm.replace('{type}', type);
-        if (!confirm(deleteConfirmMsg)) return;
-        if (type === 'sector') setSectors(prev => prev.filter(s => s.id !== sid));
-        if (type === 'subsector') setSectors(prev => prev.map(s => s.id === sid ? { ...s, subsectors: s.subsectors.filter(sub => sub.id !== subsid) } : s));
-        if (type === 'link') setSectors(prev => prev.map(s => s.id === sid ? { ...s, subsectors: s.subsectors.map(sub => sub.id === subsid ? { ...sub, links: sub.links.filter(l => l.id !== lid) } : sub) } : s));
+    const reportLinkBroken = async (linkId, note = '') => {
+        await reportHubLinkBroken(linkId, note);
+        await refreshHubCatalog();
+        showHubToast(lang === 'en' ? '🚩 Link flagged for review.' : '🚩 Enlace reportado para revisión.');
+    };
+
+    const deleteItem = async (type, sid, subsid = null, lid = null) => {
+        if (!cloudUser) {
+            openProtectedModal('link-activity', {});
+            return;
+        }
+        const archiveConfirmMsg = lang === 'en'
+            ? `Archive this ${type}? It will be hidden for all users and can be restored anytime from Trash.`
+            : `¿Archivar este ${type === 'link' ? 'enlace' : type === 'subsector' ? 'subsector' : 'sector'}? Se ocultará para todos y se puede restaurar en cualquier momento desde la Papelera.`;
+        if (!confirm(archiveConfirmMsg)) return;
+
+        try {
+            if (type === 'sector') await archiveHubSector(sid);
+            else if (type === 'subsector') await archiveHubSubsector(subsid);
+            else if (type === 'link') await archiveHubLink(lid);
+            await refreshHubCatalog();
+            showHubToast(
+                lang === 'en'
+                    ? '🗂 Archived (reversible anytime from Activity → Trash).'
+                    : '🗂 Archivado (reversible en cualquier momento desde Novedades → Papelera).'
+            );
+        } catch (err) {
+            showHubToast(`❌ ${String(err?.message || err)}`);
+        }
     };
 
     const favoritesList = useMemo(() => {
@@ -833,24 +1034,31 @@ const App = () => {
             data = sectors.filter(s => s.id === activeSector);
         }
 
+        const resolveLabel = (item) => {
+            if (!item) return '';
+            if (lang === 'en') return item.name_en || translateText(item.name_es || item.name, 'en');
+            return item.name_es || item.name;
+        };
+
         if (searchQuery && searchQuery.trim() !== '') {
             const q = searchQuery.toLowerCase().trim();
             data = sectors.map(s => {
-                const secTranslated = translateText(s.name, lang).toLowerCase();
+                const secTranslated = resolveLabel(s).toLowerCase();
                 return {
                     ...s,
                     subsectors: (s.subsectors || []).map(sub => {
-                        const subTranslated = translateText(sub.name, lang).toLowerCase();
+                        const subTranslated = resolveLabel(sub).toLowerCase();
                         return {
                             ...sub,
                             links: (sub.links || []).filter(l => {
-                                const linkTranslated = translateText(l.name, lang).toLowerCase();
+                                const linkTranslated = resolveLabel(l).toLowerCase();
                                 return (
-                                    l.name.toLowerCase().includes(q) ||
+                                    String(l.name_es || l.name || '').toLowerCase().includes(q) ||
                                     linkTranslated.includes(q) ||
-                                    sub.name.toLowerCase().includes(q) ||
+                                    String(l.description || '').toLowerCase().includes(q) ||
+                                    String(sub.name_es || sub.name || '').toLowerCase().includes(q) ||
                                     subTranslated.includes(q) ||
-                                    s.name.toLowerCase().includes(q) ||
+                                    String(s.name_es || s.name || '').toLowerCase().includes(q) ||
                                     secTranslated.includes(q)
                                 );
                             })
@@ -862,12 +1070,12 @@ const App = () => {
 
         return data.map(s => ({
             ...s,
-            name: translateText(s.name, lang),
+            name: resolveLabel(s),
             subsectors: (s.subsectors || []).map(sub => ({
                 ...sub,
-                name: translateText(sub.name, lang),
+                name: resolveLabel(sub),
                 links: [...(sub.links || [])]
-                    .map(l => ({ ...l, name: translateText(l.name, lang) }))
+                    .map(l => ({ ...l, name: resolveLabel(l) }))
                     .sort((a, b) => (stableLastUsed[b.id] || 0) - (stableLastUsed[a.id] || 0))
             }))
         }));
@@ -885,6 +1093,12 @@ const App = () => {
                     </span>
                 </div>
             )}
+            {hubToast && (
+                <div className="fixed bottom-20 left-3 lg:bottom-6 lg:left-6 z-[115] flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-zinc-900 text-white shadow-2xl border-l-4 border-halliburton-red animate-modal-in max-w-[90vw]">
+                    <Icon name="link" size={15} className="text-halliburton-red shrink-0" />
+                    <span className="text-xs font-bold">{hubToast.text}</span>
+                </div>
+            )}
             <div className="flex flex-col lg:flex-row w-full max-w-[1600px] relative shadow-2xl">
                 {isMobileSidebarOpen && (
                     <div
@@ -893,7 +1107,7 @@ const App = () => {
                     />
                 )}
                 <Sidebar
-                    sectors={sectors.map(s => ({ ...s, name: translateText(s.name, lang) }))}
+                    sectors={sectors.map(s => ({ ...s, name: lang === 'en' ? (s.name_en || translateText(s.name, 'en')) : s.name }))}
                     setActiveSector={setActiveSector}
                     activeSector={activeSector}
                     searchQuery={searchQuery}
@@ -917,6 +1131,7 @@ const App = () => {
                     deleteItem={deleteItem}
                     setShowModal={setShowModal}
                     setModalData={setModalData}
+                    openProtectedModal={openProtectedModal}
                     cardSize={cardSize}
                     setCardSize={setCardSize}
                     isMobileSidebarOpen={isMobileSidebarOpen}
@@ -937,6 +1152,9 @@ const App = () => {
                     padRecipes={padRecipes}
                     setPadRecipes={setPadRecipes}
                     profileSyncState={profileSyncState}
+                    hubSyncSource={hubSyncSource}
+                    cloudUser={cloudUser}
+                    openProtectedModal={openProtectedModal}
                     sectors={sectors}
                     isEditing={isEditing}
                     setShowModal={setShowModal}
@@ -960,10 +1178,15 @@ const App = () => {
                     showModal={showModal}
                     setShowModal={setShowModal}
                     modalData={modalData}
+                    sectors={sectors}
                     addSector={addSector}
                     addSubsector={addSubsector}
                     addLink={addLink}
                     updateItem={updateItem}
+                    reportLinkBroken={reportLinkBroken}
+                    onCatalogChanged={refreshHubCatalog}
+                    onAuthSuccess={handleQuickAuthSuccess}
+                    isSuperAdmin={cloudProfile?.global_role === 'super_admin'}
                     lang={lang}
                 />
                 <FloatingNotes

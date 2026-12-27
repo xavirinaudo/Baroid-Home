@@ -23,6 +23,7 @@ const Sidebar = ({
   deleteItem,
   setShowModal,
   setModalData,
+  openProtectedModal,
   isMobileSidebarOpen,
   setIsMobileSidebarOpen,
   lang
@@ -222,7 +223,11 @@ const Sidebar = ({
             {isEditing && !collapsed && (
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1 opacity-0 group-hover:opacity-100 scale-90">
                 <button
-                  onClick={() => { setModalData({ type: 'sector', id: sec.id, name: sec.name, icon: sec.icon }); setShowModal('edit-item'); }}
+                  onClick={() => {
+                    const data = { type: 'sector', id: sec.id, name: sec.name, name_es: sec.name_es, name_en: sec.name_en, icon: sec.icon };
+                    if (openProtectedModal) openProtectedModal('edit-item', data);
+                    else { setModalData(data); setShowModal('edit-item'); }
+                  }}
                   className="p-1.5 text-zinc-400 hover:text-halliburton-red transition-colors"
                 >
                   <Icon name="edit-2" size={13} />

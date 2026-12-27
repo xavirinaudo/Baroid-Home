@@ -110,6 +110,9 @@ const MainContent = ({
     padRecipes = [],
     setPadRecipes,
     profileSyncState = 'local',
+    hubSyncSource = 'cache',
+    cloudUser = null,
+    openProtectedModal,
     sectors,
     isEditing,
     setShowModal,
@@ -186,6 +189,64 @@ const MainContent = ({
         matchedCalcs.length +
         matchedModules.length +
         displaySectors.reduce((acc, s) => acc + s.subsectors.reduce((a2, sub) => a2 + sub.links.length, 0), 0);
+
+    const brokenLinksCount = React.useMemo(() => {
+        let count = 0;
+        (sectors || []).forEach((s) =>
+            (s.subsectors || []).forEach((sub) =>
+                (sub.links || []).forEach((l) => {
+                    if (l.health_status === 'broken_reported') count += 1;
+                })
+            )
+        );
+        return count;
+    }, [sectors]);
+
+    const openLinkAction = (modalType, data = {}) => {
+        if (typeof openProtectedModal === 'function') {
+            openProtectedModal(modalType, data);
+        } else {
+            setModalData(data);
+            setShowModal(modalType);
+        }
+    };
+
+    const getLinkFreshBadge = (l) => {
+        if (l.health_status === 'broken_reported') {
+            return {
+                kind: 'broken',
+                label: lang === 'en' ? 'Review' : 'Revisar',
+                cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/40',
+                title: l.broken_report_note
+                    ? `🚩 ${l.broken_reported_by_name || ''}: ${l.broken_report_note}`
+                    : (lang === 'en' ? 'Flagged as broken — click edit to update URL' : 'Reportado caído — tocá editar para actualizar URL')
+            };
+        }
+        const now = Date.now();
+        if (!l.is_official && l.created_at) {
+            const ageDays = (now - new Date(l.created_at).getTime()) / 86400000;
+            if (ageDays >= 0 && ageDays <= 7) {
+                return {
+                    kind: 'new',
+                    label: lang === 'en' ? 'New' : 'Nuevo',
+                    cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30',
+                    title: l.created_by_name ? `${lang === 'en' ? 'Added by' : 'Agregado por'} ${l.created_by_name}` : ''
+                };
+            }
+        }
+        if (l.updated_at && l.updated_by_name) {
+            const updDays = (now - new Date(l.updated_at).getTime()) / 86400000;
+            if (updDays >= 0 && updDays <= 3) {
+                return {
+                    kind: 'updated',
+                    label: lang === 'en' ? 'Updated' : 'Actualizado',
+                    cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30',
+                    title: `${lang === 'en' ? 'Updated by' : 'Actualizado por'} ${l.updated_by_name}`
+                };
+            }
+        }
+        return null;
+    };
 
     return (
         <main className={`flex-1 min-h-screen overflow-x-hidden relative text-left pb-24 lg:pb-8 ${activeSector === 'warehouse' && !isSearching ? 'p-2 sm:p-3 md:p-4' : 'p-3 md:p-6 lg:p-8'}`}>
@@ -373,6 +434,65 @@ const MainContent = ({
                                 <h2 className={`${isTechnicalModule ? 'text-2xl lg:text-3xl' : 'text-3xl lg:text-5xl'} font-black uppercase italic leading-none tracking-tighter text-zinc-800 dark:text-white truncate`}>
                                     {activeSector === 'favorites' ? t.favorites : (activeSector === 'calculator' ? t.fluidCalculatorTitle : (activeSector === 'formulation' ? t.tabFormulation : (activeSector === 'inventory' ? t.invReconcSubtitle : (activeSector === 'piletas' ? t.pitsSystemTitle : (translateText(sectors.find(s => s.id === activeSector)?.name, lang) || (lang === 'es' ? 'Directorio' : 'Directory'))))))}
                                 </h2>
+                                {/* Barra Colaborativa en Tiempo Real (visible en pestañas de enlaces útiles) */}
+                                {!isTechnicalModule && activeSector !== 'favorites' && (
+                                    <div className="pt-3 flex flex-wrap items-center gap-2">
+                                        <span
+                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border ${
+                                                hubSyncSource === 'cloud'
+                                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                                    : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                                            }`}
+                                        >
+                                            <span className={`w-1.5 h-1.5 rounded-full ${hubSyncSource === 'cloud' ? 'bg-emerald-500 animate-ping' : 'bg-amber-500'}`} />
+                                            <span>
+                                                {hubSyncSource === 'cloud'
+                                                    ? (lang === 'en' ? 'Live Cloud Links' : 'Links en Tiempo Real')
+                                                    : (lang === 'en' ? 'Offline Cache' : 'Caché Offline')}
+                                            </span>
+                                        </span>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const curSec = sectors.find((s) => s.id === activeSector);
+                                                openLinkAction('add-link', {
+                                                    sid: curSec?.id || sectors[0]?.id,
+                                                    subsid: curSec?.subsectors?.[0]?.id || ''
+                                                });
+                                            }}
+                                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl btn-primary text-[11px] font-black uppercase tracking-wider shadow-sm active:scale-95 transition-all"
+                                        >
+                                            <Icon name="plus" size={13} />
+                                            <span>{lang === 'en' ? 'Add Shared Link' : 'Aportar Link'}</span>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => openLinkAction('link-activity', {})}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 dark:bg-slate-800/80 dark:hover:bg-slate-700 border border-zinc-200 dark:border-slate-700 text-zinc-700 dark:text-slate-200 text-[11px] font-black uppercase tracking-wider transition-colors"
+                                        >
+                                            <Icon name="history" size={13} className="text-halliburton-red" />
+                                            <span>{lang === 'en' ? 'Activity & Trash' : 'Novedades & Papelera'}</span>
+                                            {brokenLinksCount > 0 && (
+                                                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black">
+                                                    {brokenLinksCount}
+                                                </span>
+                                            )}
+                                        </button>
+
+                                        {!cloudUser && (
+                                            <button
+                                                type="button"
+                                                onClick={() => openLinkAction('quick-auth', {})}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-bold text-zinc-500 hover:text-halliburton-red transition-colors"
+                                            >
+                                                <Icon name="user" size={12} />
+                                                <span>{lang === 'en' ? 'Sign in to contribute' : 'Iniciá sesión para editar'}</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         )}
                     </header>
@@ -575,21 +695,35 @@ const MainContent = ({
                         <div key={sec.id} className="space-y-10 animate-fade-in">
                             {sec.subsectors.map(sub => (
                                 <section key={sub.id} className="group/sub">
-                                    <div className="flex items-center justify-between mb-6 border-b-2 border-zinc-100 dark:border-zinc-800 pb-3">
+                                    <div className="flex items-center justify-between gap-2 mb-6 border-b-2 border-zinc-100 dark:border-zinc-800 pb-3 flex-wrap">
                                         <h3 className="text-xl lg:text-2xl font-extrabold text-zinc-800 dark:text-zinc-200 uppercase italic flex items-center gap-3 tracking-tight">
                                             {sub.name}
                                         </h3>
-                                        {isEditing && activeSector !== 'favorites' && !isSearching && (
-                                            <div className="flex gap-2">
-                                                <button onClick={() => { setModalData({ type: 'subsector', id: sub.id, name: sub.name }); setShowModal('edit-item'); }} className="p-2 text-zinc-400 hover:text-halliburton-red transition-colors"><Icon name="edit-2" size={16} /></button>
-                                                <button onClick={() => { setModalData({ sid: sec.id, subsid: sub.id }); setShowModal('add-link'); }} className="px-4 py-2 btn-primary text-[10px] font-extrabold uppercase rounded-lg shadow-sm">{t.newLink}</button>
-                                                <button onClick={() => deleteItem('subsector', sec.id, sub.id)} className="p-2 text-zinc-400 hover:text-halliburton-red transition-colors"><Icon name="trash-2" size={16} /></button>
+                                        {activeSector !== 'favorites' && !isSearching && (
+                                            <div className="flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openLinkAction('add-link', { sid: sec.id, subsid: sub.id })}
+                                                    className="px-3 py-1.5 rounded-xl bg-zinc-100 hover:bg-halliburton-red hover:text-white dark:bg-slate-800 dark:hover:bg-halliburton-red text-zinc-700 dark:text-slate-200 text-[10px] font-black uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                    title={lang === 'en' ? 'Add link to this category' : 'Agregar enlace en esta categoría'}
+                                                >
+                                                    <Icon name="plus" size={12} />
+                                                    <span>{lang === 'en' ? 'Link' : 'Link'}</span>
+                                                </button>
+                                                {isEditing && (
+                                                    <>
+                                                        <button onClick={() => openLinkAction('edit-item', { type: 'subsector', id: sub.id, name: sub.name, name_es: sub.name_es, name_en: sub.name_en })} className="p-2 text-zinc-400 hover:text-halliburton-red transition-colors"><Icon name="edit-2" size={16} /></button>
+                                                        <button onClick={() => deleteItem('subsector', sec.id, sub.id)} className="p-2 text-zinc-400 hover:text-halliburton-red transition-colors"><Icon name="trash-2" size={16} /></button>
+                                                    </>
+                                                )}
                                             </div>
                                         )}
                                     </div>
                                     {sub.layout === 'list' ? (
                                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                                            {sub.links.map((l, lIdx) => (
+                                            {sub.links.map((l, lIdx) => {
+                                                const freshBadge = getLinkFreshBadge(l);
+                                                return (
                                                 <div key={l.id} className="relative group/list-item card-entrance" style={{ animationDelay: `${lIdx * 0.05}s` }}>
                                                     <a
                                                         href={resolveUrl(l.url)}
@@ -606,32 +740,68 @@ const MainContent = ({
                                                                 setShowModal('payslip-warning');
                                                             }
                                                         }}
-                                                        className="flex items-center gap-4 bg-white dark:bg-slate-800/20 border border-zinc-100 dark:border-zinc-800 p-4 rounded-2xl hover:bg-zinc-50 dark:hover:bg-slate-800/40 transition-all group-hover/list-item:border-halliburton-red/30"
+                                                        className={`flex items-center gap-4 bg-white dark:bg-slate-800/20 border p-4 rounded-2xl hover:bg-zinc-50 dark:hover:bg-slate-800/40 transition-all group-hover/list-item:border-halliburton-red/30 ${
+                                                            l.health_status === 'broken_reported' ? 'border-amber-400/70 dark:border-amber-600/60' : 'border-zinc-100 dark:border-zinc-800'
+                                                        }`}
                                                     >
                                                         <div className="bg-zinc-50 dark:bg-slate-900 p-2.5 rounded-xl group-hover/list-item:bg-red-50 dark:group-hover/list-item:bg-red-900/20 transition-colors">
                                                             <Icon name="video" size={16} className="text-halliburton-red" />
                                                         </div>
                                                         <div className="flex-1 min-w-0">
-                                                            <h4 className="text-[14px] font-bold text-zinc-700 dark:text-zinc-300 truncate tracking-tight">{l.name}</h4>
+                                                            <div className="flex items-center gap-1.5">
+                                                                <h4 className="text-[14px] font-bold text-zinc-700 dark:text-zinc-300 truncate tracking-tight">{l.name}</h4>
+                                                                {freshBadge && (
+                                                                    <span title={freshBadge.title} className={`px-1.5 py-0.2 rounded text-[8.5px] font-black uppercase shrink-0 ${freshBadge.cls}`}>
+                                                                        {freshBadge.label}
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                             <p className="text-[9px] text-zinc-400 font-black uppercase tracking-widest truncate">{getDisplayUrl(l.url)}</p>
                                                         </div>
                                                         <Icon name="external-link" size={14} className="text-zinc-300 dark:text-zinc-700 group-hover/list-item:text-halliburton-red transition-all transform translate-x-2 opacity-0 group-hover/list-item:translate-x-0 group-hover/list-item:opacity-100" />
                                                     </a>
-                                                    {isEditing && !isSearching && (
-                                                        <div className="absolute -top-2 -right-2 flex gap-1 z-10 scale-75 opacity-0 group-hover/list-item:opacity-100 transition-opacity">
-                                                            <button onClick={() => { setModalData({ type: 'link', id: l.id, name: l.name, url: l.url }); setShowModal('edit-item'); }} className="bg-white dark:bg-slate-800 p-2 rounded-full text-zinc-400 hover:text-halliburton-red shadow-lg border border-zinc-100 dark:border-zinc-800"><Icon name="edit-3" size={12} /></button>
-                                                            <button onClick={() => deleteItem('link', sec.id, sub.id, l.id)} className="bg-halliburton-red p-2 rounded-full text-white shadow-lg"><Icon name="x" size={12} /></button>
+                                                    {!isSearching && (
+                                                        <div className={`absolute -top-2 -right-2 flex gap-1 z-10 transition-opacity ${isEditing ? 'opacity-100' : 'opacity-0 group-hover/list-item:opacity-100'}`}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openLinkAction('edit-item', { type: 'link', id: l.id, sid: sec.id, subsid: l.subsector_id || sub.id, name: l.name, name_es: l.name_es, name_en: l.name_en, url: l.url, description: l.description })}
+                                                                className="bg-white dark:bg-slate-800 p-1.5 rounded-full text-zinc-500 hover:text-halliburton-red shadow-md border border-zinc-200 dark:border-zinc-700"
+                                                                title={lang === 'en' ? 'Update URL / Edit' : 'Actualizar URL / Editar'}
+                                                            >
+                                                                <Icon name="edit-3" size={11} />
+                                                            </button>
+                                                            {l.health_status !== 'broken_reported' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openLinkAction('report-broken', { id: l.id, name: l.name })}
+                                                                    className="bg-white dark:bg-slate-800 p-1.5 rounded-full text-amber-500 hover:bg-amber-500 hover:text-white shadow-md border border-zinc-200 dark:border-zinc-700"
+                                                                    title={lang === 'en' ? 'Flag as broken link' : 'Reportar link roto'}
+                                                                >
+                                                                    <Icon name="flag" size={11} />
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => deleteItem('link', sec.id, sub.id, l.id)}
+                                                                className="bg-halliburton-red p-1.5 rounded-full text-white shadow-md hover:bg-red-700"
+                                                                title={lang === 'en' ? 'Archive link (reversible)' : 'Archivar link (reversible)'}
+                                                            >
+                                                                <Icon name="x" size={11} />
+                                                            </button>
                                                         </div>
                                                     )}
                                                 </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     ) : (
                                         <div className={cardSize === 'small'
                                             ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5"
                                             : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
                                         }>
-                                            {sub.links.map((l, lIdx) => (
+                                            {sub.links.map((l, lIdx) => {
+                                                const freshBadge = getLinkFreshBadge(l);
+                                                return (
                                                 <div key={l.id} className="relative group/card card-entrance" style={{ animationDelay: `${lIdx * 0.1}s` }}>
                                                     <a href={resolveUrl(l.url)} target="_blank" rel="noopener noreferrer" onClick={(e) => {
                                                         trackLinkClick(l.id);
@@ -643,13 +813,22 @@ const MainContent = ({
                                                             setModalData({ url: resolveUrl(l.url) });
                                                             setShowModal('payslip-warning');
                                                         }
-                                                    }} className={`block bg-white dark:bg-slate-800/40 border border-zinc-100 dark:border-zinc-800 card-shadow hover-glow h-full overflow-hidden relative ${cardSize === 'small' ? 'p-5 rounded-3xl' : 'p-7 rounded-3xl'}`}>
+                                                    }} className={`block bg-white dark:bg-slate-800/40 border card-shadow hover-glow h-full overflow-hidden relative ${
+                                                        l.health_status === 'broken_reported'
+                                                            ? 'border-amber-400/80 dark:border-amber-600/70'
+                                                            : 'border-zinc-100 dark:border-zinc-800'
+                                                    } ${cardSize === 'small' ? 'p-5 rounded-3xl' : 'p-7 rounded-3xl'}`}>
                                                         <div className={`flex items-center justify-between ${cardSize === 'small' ? 'mb-4' : 'mb-5'}`}>
                                                             <div className={`bg-zinc-50 dark:bg-slate-900 group-hover/card:bg-red-50 dark:group-hover/card:bg-red-900/20 transition-all duration-500 group-hover/card:rotate-[5deg] ${cardSize === 'small' ? 'p-3 rounded-xl' : 'p-3.5 rounded-2xl'}`}>
                                                                 <Icon name="file-text" size={22} className="text-halliburton-red" />
                                                             </div>
-                                                            <div className="flex gap-2 items-center">
-                                                                {l.lastUsed > 0 && <span className="text-[9px] font-extrabold text-halliburton-red bg-red-50 dark:bg-red-900/30 px-2 py-1 rounded-md uppercase italic animate-pulse">{t.recent}</span>}
+                                                            <div className="flex gap-1.5 items-center flex-wrap justify-end">
+                                                                {freshBadge && (
+                                                                    <span title={freshBadge.title} className={`text-[9px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider ${freshBadge.cls}`}>
+                                                                        {freshBadge.kind === 'broken' ? '⚠ ' : ''}{freshBadge.label}
+                                                                    </span>
+                                                                )}
+                                                                {l.lastUsed > 0 && !freshBadge && <span className="text-[9px] font-extrabold text-halliburton-red bg-red-50 dark:bg-red-900/30 px-2 py-1 rounded-md uppercase italic animate-pulse">{t.recent}</span>}
                                                                 <button
                                                                     onClick={(e) => {
                                                                         e.preventDefault();
@@ -665,7 +844,12 @@ const MainContent = ({
                                                                 </button>
                                                             </div>
                                                         </div>
-                                                        <h4 className="text-[16px] font-extrabold text-zinc-800 dark:text-zinc-200 uppercase leading-tight line-clamp-2 title-font tracking-tight group-hover/card:text-halliburton-red transition-colors duration-300" style={{ marginBottom: cardSize === 'small' ? '1rem' : '1.25rem' }}>{l.name}</h4>
+                                                        <h4 className="text-[16px] font-extrabold text-zinc-800 dark:text-zinc-200 uppercase leading-tight line-clamp-2 title-font tracking-tight group-hover/card:text-halliburton-red transition-colors duration-300" style={{ marginBottom: l.description ? '0.4rem' : (cardSize === 'small' ? '1rem' : '1.25rem') }}>{l.name}</h4>
+                                                        {l.description && (
+                                                            <p className="text-[11px] font-semibold text-zinc-500 dark:text-slate-400 line-clamp-1 mb-3">
+                                                                {l.description}
+                                                            </p>
+                                                        )}
                                                         <div className="flex items-center justify-between mt-auto pt-4 border-t border-zinc-50 dark:border-zinc-800/50">
                                                             <span className="text-[9px] text-zinc-400 dark:text-zinc-500 font-black uppercase tracking-[0.1em] truncate mr-2" title={getDisplayUrl(l.url)}>{getDisplayUrl(l.url)}</span>
                                                             <div className="flex items-center gap-1 text-halliburton-red opacity-0 group-hover/card:opacity-100 transform translate-x-4 group-hover/card:translate-x-0 transition-all duration-500 shrink-0">
@@ -674,14 +858,39 @@ const MainContent = ({
                                                             </div>
                                                         </div>
                                                     </a>
-                                                    {isEditing && !isSearching && (
-                                                        <div className="absolute -top-3 -right-3 flex gap-2 z-10 scale-90">
-                                                            <button onClick={() => { setModalData({ type: 'link', id: l.id, name: l.name, url: l.url }); setShowModal('edit-item'); }} className="bg-white dark:bg-slate-800 p-3 rounded-full text-zinc-400 hover:text-halliburton-red shadow-lg border border-zinc-100 dark:border-zinc-800"><Icon name="edit-3" size={14} /></button>
-                                                            <button onClick={() => deleteItem('link', sec.id, sub.id, l.id)} className="bg-halliburton-red p-3 rounded-full text-white shadow-lg"><Icon name="x" size={14} /></button>
+                                                    {!isSearching && (
+                                                        <div className={`absolute -top-2.5 -right-2.5 flex gap-1.5 z-10 transition-opacity ${isEditing ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100 focus-within:opacity-100'}`}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openLinkAction('edit-item', { type: 'link', id: l.id, sid: sec.id, subsid: l.subsector_id || sub.id, name: l.name, name_es: l.name_es, name_en: l.name_en, url: l.url, description: l.description })}
+                                                                className="bg-white dark:bg-slate-800 p-2 rounded-full text-zinc-500 hover:text-halliburton-red shadow-lg border border-zinc-200 dark:border-zinc-700 transition-colors"
+                                                                title={lang === 'en' ? 'Update URL / Edit' : 'Actualizar URL / Editar'}
+                                                            >
+                                                                <Icon name="edit-3" size={13} />
+                                                            </button>
+                                                            {l.health_status !== 'broken_reported' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openLinkAction('report-broken', { id: l.id, name: l.name })}
+                                                                    className="bg-white dark:bg-slate-800 p-2 rounded-full text-amber-500 hover:bg-amber-500 hover:text-white shadow-lg border border-zinc-200 dark:border-zinc-700 transition-colors"
+                                                                    title={lang === 'en' ? 'Flag as broken link' : 'Reportar link roto'}
+                                                                >
+                                                                    <Icon name="flag" size={13} />
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => deleteItem('link', sec.id, sub.id, l.id)}
+                                                                className="bg-halliburton-red p-2 rounded-full text-white shadow-lg hover:bg-red-700 transition-colors"
+                                                                title={lang === 'en' ? 'Archive link (reversible)' : 'Archivar link (reversible)'}
+                                                            >
+                                                                <Icon name="x" size={13} />
+                                                            </button>
                                                         </div>
                                                     )}
                                                 </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </section>
