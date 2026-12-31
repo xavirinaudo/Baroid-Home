@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Icon from '../../Icon';
 import { signInOperator, signUpOperator, sendPasswordReset, updateMyPassword } from '../../../services/warehouseApi';
+import { isLegajoIdentifier, isValidAuthEmail } from '../../../services/supabaseClient';
 import { handleKeyDownEnterNext, useEscapeStack } from '../../../utils/keyboardNavigation';
 import { useWarehouseI18n } from '../../../hooks/useWarehouseI18n';
 
@@ -38,6 +39,20 @@ const persistRememberedUser = (rawId, shouldRemember) => {
   } catch (e) {}
 };
 
+const removeRememberedUser = (rawId) => {
+  const clean = String(rawId || '').trim().toLowerCase();
+  try {
+    const next = readRecentUsers().filter((u) => u.toLowerCase() !== clean);
+    localStorage.setItem(RECENT_USERS_KEY, JSON.stringify(next));
+    if (readLastUser().trim().toLowerCase() === clean) {
+      localStorage.removeItem(LAST_USER_KEY);
+    }
+    return next;
+  } catch (e) {
+    return [];
+  }
+};
+
 const AuthScreen = ({
   lang = 'es',
   isSwitchMode = false,
@@ -56,6 +71,7 @@ const AuthScreen = ({
   const [showPass, setShowPass] = useState(false);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [optionalEmployeeId, setOptionalEmployeeId] = useState('');
   const [company, setCompany] = useState('Baroid / Halliburton');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -69,19 +85,36 @@ const AuthScreen = ({
     setInfoMsg('');
 
     if (mode === 'signup' && signupStep === 1) {
-      if (!firstName.trim() || !identifier.trim()) {
+      const cleanId = identifier.trim().replace(/\s+/g, '');
+      if (!firstName.trim() || !cleanId) {
         setErrorMsg(lang === 'es' ? 'Completa tu nombre y correo o legajo.' : 'Enter your name and email or employee ID.');
+        return;
+      }
+      if (!isLegajoIdentifier(cleanId) && !isValidAuthEmail(cleanId)) {
+        setErrorMsg(tw('invalidEmailError'));
         return;
       }
       setSignupStep(2);
       return;
     }
 
+    if (mode === 'reset') {
+      const cleanId = identifier.trim().replace(/\s+/g, '');
+      if (!cleanId || isLegajoIdentifier(cleanId)) {
+        setErrorMsg(tw('resetLegajoError'));
+        return;
+      }
+      if (!isValidAuthEmail(cleanId)) {
+        setErrorMsg(tw('invalidEmailError'));
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       if (mode === 'login') {
         const res = await signInOperator({ identifier, password });
-        persistRememberedUser(identifier, rememberUser);
+        persistRememberedUser(identifier.trim().replace(/\s+/g, ''), rememberUser);
         setRecentUsers(readRecentUsers());
         if (onSuccess) onSuccess(res.user);
       } else if (mode === 'signup') {
@@ -95,8 +128,15 @@ const AuthScreen = ({
           setBusy(false);
           return;
         }
-        const res = await signUpOperator({ firstName, lastName, identifier, password, company });
-        persistRememberedUser(identifier, true);
+        const res = await signUpOperator({
+          firstName,
+          lastName,
+          identifier,
+          employeeId: optionalEmployeeId,
+          password,
+          company
+        });
+        persistRememberedUser(identifier.trim().replace(/\s+/g, ''), true);
         setRecentUsers(readRecentUsers());
         if (res.session && onSuccess) {
           onSuccess(res.user);
@@ -132,7 +172,9 @@ const AuthScreen = ({
     } catch (err) {
       const msg = String(err?.message || err);
       const low = msg.toLowerCase();
-      if (low.includes('invalid login')) {
+      if (msg === 'INVALID_EMAIL' || low.includes('unable to validate email')) {
+        setErrorMsg(tw('invalidEmailError'));
+      } else if (low.includes('invalid login')) {
         setErrorMsg(lang === 'es' ? 'Correo/legajo o contraseña incorrectos.' : 'Invalid email/employee ID or password.');
       } else if (low.includes('already registered')) {
         setErrorMsg(lang === 'es' ? 'Ese usuario ya está registrado. Ingresá con tu clave.' : 'That user is already registered. Please sign in.');
@@ -299,9 +341,16 @@ const AuthScreen = ({
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
-                  {tw('identifierLabel')}
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300">
+                    {tw('identifierLabel')}
+                  </label>
+                  {identifier.trim() && (
+                    <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-slate-800 text-[10px] font-black uppercase text-halliburton-red">
+                      {isLegajoIdentifier(identifier) ? tw('loginModeLegajoBadge') : tw('loginModeEmailBadge')}
+                    </span>
+                  )}
+                </div>
                 <input
                   type="text"
                   name="username"
@@ -314,6 +363,21 @@ const AuthScreen = ({
                   placeholder={tw('identifierPlaceholder')}
                 />
               </div>
+              {identifier.includes('@') && (
+                <div>
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
+                    {tw('optionalEmployeeIdLabel')}
+                  </label>
+                  <input
+                    type="text"
+                    value={optionalEmployeeId}
+                    onChange={(e) => setOptionalEmployeeId(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
+                    onKeyDown={handleKeyDownEnterNext}
+                    className="w-full min-h-[44px] input-style text-base font-mono font-bold uppercase"
+                    placeholder={tw('optionalEmployeeIdPlaceholder')}
+                  />
+                </div>
+              )}
             </>
           )}
 
@@ -401,9 +465,16 @@ const AuthScreen = ({
 
           {(mode === 'login' || mode === 'reset') && (
             <div>
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
-                {tw('identifierLabel')}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300">
+                  {tw('identifierLabel')}
+                </label>
+                {identifier.trim() && (
+                  <span className="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-slate-800 text-[10px] font-black uppercase text-halliburton-red">
+                    {isLegajoIdentifier(identifier) ? tw('loginModeLegajoBadge') : tw('loginModeEmailBadge')}
+                  </span>
+                )}
+              </div>
               <input
                 type="text"
                 name="username"
@@ -419,22 +490,39 @@ const AuthScreen = ({
               {mode === 'login' && recentUsers.length > 0 && (
                 <div className="flex items-center gap-1.5 flex-wrap mt-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                    {lang === 'en' ? 'Recent:' : 'Recientes:'}
+                    {tw('recentUsersLabel')}
                   </span>
                   {recentUsers.map((uId) => (
-                    <button
+                    <span
                       key={uId}
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setIdentifier(uId)}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-black border transition-colors ${
+                      className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-mono font-black border transition-colors ${
                         identifier.toLowerCase() === uId.toLowerCase()
                           ? 'bg-halliburton-red text-white border-halliburton-red'
                           : 'bg-zinc-100 hover:bg-zinc-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-zinc-700 dark:text-slate-200 border-zinc-200 dark:border-slate-700'
                       }`}
                     >
-                      {uId}
-                    </button>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => setIdentifier(uId)}
+                        className="truncate max-w-[180px]"
+                      >
+                        {uId}
+                      </button>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => {
+                          const next = removeRememberedUser(uId);
+                          setRecentUsers(next);
+                          if (identifier.toLowerCase() === uId.toLowerCase()) setIdentifier('');
+                        }}
+                        className="opacity-70 hover:opacity-100 p-0.5"
+                        title={tw('removeRecentUserTitle')}
+                      >
+                        <Icon name="x" size={11} />
+                      </button>
+                    </span>
                   ))}
                 </div>
               )}
@@ -484,7 +572,7 @@ const AuthScreen = ({
                   className="w-4 h-4 rounded border-zinc-300 text-halliburton-red focus:ring-halliburton-red cursor-pointer"
                 />
                 <span className="text-xs font-bold text-zinc-600 dark:text-slate-300">
-                  {lang === 'en' ? 'Remember my username on this device' : 'Recordar mi usuario en este dispositivo'}
+                  {tw('rememberUserLabel')}
                 </span>
               </label>
             </div>

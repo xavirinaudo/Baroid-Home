@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Icon from '../../Icon';
 import { joinWarehouseByPasscode } from '../../../services/warehouseApi';
 import { handleKeyDownEnterNext, useEscapeStack } from '../../../utils/keyboardNavigation';
@@ -13,6 +13,12 @@ const JoinWarehouseModal = ({ isOpen, onClose, onJoined, lang = 'es' }) => {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEscapeStack(isOpen, onClose, 30);
+
+  useEffect(() => {
+    if (isOpen) {
+      setErrorMsg('');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -72,13 +78,16 @@ const JoinWarehouseModal = ({ isOpen, onClose, onJoined, lang = 'es' }) => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
             <div>
               <label className="block text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-slate-300 mb-1">
                 {tw('warehouseCodeLabel')}
               </label>
               <input
                 type="text"
+                name="warehouse_code"
+                autoComplete="off"
+                spellCheck={false}
                 required
                 autoFocus
                 value={code}
@@ -96,6 +105,9 @@ const JoinWarehouseModal = ({ isOpen, onClose, onJoined, lang = 'es' }) => {
               <div className="relative">
                 <input
                   type={showPass ? 'text' : 'password'}
+                  name="warehouse_passcode"
+                  autoComplete="one-time-code"
+                  spellCheck={false}
                   required
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
@@ -113,6 +125,9 @@ const JoinWarehouseModal = ({ isOpen, onClose, onJoined, lang = 'es' }) => {
                   <Icon name={showPass ? 'eye-off' : 'eye'} size={18} />
                 </button>
               </div>
+              <p className="text-[11px] text-zinc-500 dark:text-slate-400 mt-1.5">
+                {tw('joinPasscodeHint')}
+              </p>
             </div>
 
             <div className="flex gap-2.5 pt-2">

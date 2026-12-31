@@ -74,7 +74,15 @@ export class WarehouseRealtimeManager {
 
   async connect(warehouseId, userProfile) {
     if (!supabase || !warehouseId || !userProfile) return;
-    if (this.warehouseId === warehouseId && this.channel && this.status === 'live') return;
+    if (
+      this.warehouseId === warehouseId &&
+      this.userProfile?.id === userProfile.id &&
+      this.userProfile?.currentRole === userProfile.currentRole &&
+      this.channel &&
+      this.status === 'live'
+    ) {
+      return;
+    }
 
     await this.disconnect();
     this.warehouseId = warehouseId;

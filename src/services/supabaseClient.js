@@ -30,10 +30,20 @@ export const supabase = isCloudConfigured
 
 /**
  * Normaliza login con correo real o legajo corto (ej. H316347 -> h316347@baroid-ops.local)
- * para registro y acceso ultra-simple en campo.
+ * para registro y acceso ultra-simple en campo. Elimina espacios accidentales.
  */
+export const isLegajoIdentifier = (identifier) => {
+  const clean = String(identifier || '').trim();
+  return Boolean(clean) && !clean.includes('@');
+};
+
+export const isValidAuthEmail = (email) => {
+  const clean = String(email || '').trim().replace(/\s+/g, '');
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
+};
+
 export const normalizeAuthEmail = (identifier) => {
-  const clean = String(identifier || '').trim().toLowerCase();
+  const clean = String(identifier || '').trim().toLowerCase().replace(/\s+/g, '');
   if (!clean) return '';
   if (clean.includes('@')) return clean;
   const safeUser = clean.replace(/[^a-z0-9._-]/g, '');
@@ -41,7 +51,7 @@ export const normalizeAuthEmail = (identifier) => {
 };
 
 export const extractEmployeeId = (identifier) => {
-  const clean = String(identifier || '').trim();
+  const clean = String(identifier || '').trim().replace(/\s+/g, '');
   if (!clean || clean.includes('@')) return null;
   return clean.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 };

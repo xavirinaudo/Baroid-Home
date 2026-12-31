@@ -635,9 +635,10 @@ const MainContent = ({
                     </div>
                 )}
 
-                {/* Pantalla de Inicio Inteligente (HomeHub) */}
+                {/* Pantalla de Inicio Inteligente (Bienvenida Operativa + HomeHub) */}
                 {isHome && !isSearching && (
-                    <div className="lg:pt-12">
+                    <div className="space-y-6">
+                        <GreetingDashboard lang={lang} className="mb-0" />
                         <HomeHub
                             sectors={sectors}
                             favoritesList={favoritesList}

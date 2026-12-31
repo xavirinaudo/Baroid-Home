@@ -13,7 +13,9 @@ import {
     fetchUserPreferences,
     upsertUserPreferences,
     subscribeUserPreferences,
-    isProfileSyncDirty
+    isProfileSyncDirty,
+    getProfileSyncOwner,
+    setProfileSyncOwner
 } from './services/profileSync';
 import {
     loadCachedHubCatalog,
@@ -656,13 +658,38 @@ const App = () => {
                 const remote = await fetchUserPreferences(userId);
                 if (!active) return;
 
-                if (!remote || isProfileSyncDirty()) {
-                    // Primera sincronización del usuario o había ediciones locales offline -> subir local a la nube
-                    const res = await upsertUserPreferences(userId, latestSyncPayloadRef.current);
+                const previousOwner = getProfileSyncOwner();
+                const isDifferentUserOnSharedPc = Boolean(previousOwner && previousOwner !== userId);
+
+                if (remote && (isDifferentUserOnSharedPc || !isProfileSyncDirty(userId))) {
+                    // Hidratar siempre el perfil real del usuario desde la nube (sin arrastrar datos de otro usuario en la misma PC)
+                    applyRemoteRow(remote);
+                    setProfileSyncOwner(userId);
+                    setProfileSyncState('synced');
+                } else if (!remote && isDifferentUserOnSharedPc) {
+                    // Usuario nuevo en PC compartida: iniciar preferencias personales limpias en lugar de subir notas/favoritos del usuario anterior
+                    suppressCloudPushRef.current = true;
+                    setNotes('');
+                    setFavCalculators([]);
+                    setPadRecipes([]);
+                    setFavoriteLinkIds([]);
+                    setLastUsedLinks({});
+                    setProfileSyncOwner(userId);
+                    const cleanPayload = {
+                        notes: '',
+                        fav_calculators: [],
+                        pad_recipes: [],
+                        shortcuts_data: { v: 2, favoriteLinkIds: [], lastUsedLinks: {} },
+                        ui_prefs: latestSyncPayloadRef.current?.ui_prefs || {}
+                    };
+                    const res = await upsertUserPreferences(userId, cleanPayload);
+                    setTimeout(() => { suppressCloudPushRef.current = false; }, 350);
                     if (active) setProfileSyncState(res.status === 'SYNCED' ? 'synced' : 'offline');
                 } else {
-                    applyRemoteRow(remote);
-                    setProfileSyncState('synced');
+                    // Primera sincronización del mismo usuario o ediciones locales offline del mismo usuario
+                    const res = await upsertUserPreferences(userId, latestSyncPayloadRef.current);
+                    setProfileSyncOwner(userId);
+                    if (active) setProfileSyncState(res.status === 'SYNCED' ? 'synced' : 'offline');
                 }
             } catch (e) {
                 if (active) setProfileSyncState('offline');
@@ -679,7 +706,7 @@ const App = () => {
 
         const handleOnlineFlush = async () => {
             if (!active) return;
-            if (isProfileSyncDirty()) {
+            if (isProfileSyncDirty(userId)) {
                 setProfileSyncState('syncing');
                 const res = await upsertUserPreferences(userId, latestSyncPayloadRef.current);
                 if (active) setProfileSyncState(res.status === 'SYNCED' ? 'synced' : 'offline');

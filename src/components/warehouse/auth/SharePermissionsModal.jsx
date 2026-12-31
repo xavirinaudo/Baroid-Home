@@ -122,6 +122,7 @@ const SharePermissionsModal = ({ isOpen, onClose, warehouse, onToast, onUpdated,
 
   const handleChangeRole = async (member, nextRole) => {
     setErrorMsg('');
+    setBusy(true);
     try {
       await grantWarehouseAccess({
         warehouseId: warehouse.id,
@@ -129,8 +130,13 @@ const SharePermissionsModal = ({ isOpen, onClose, warehouse, onToast, onUpdated,
         role: nextRole
       });
       await loadMembers();
+      const memberName = `${member.first_name || ''} ${member.last_name || ''}`.trim() || member.email || member.employee_id;
+      const roleLabel = nextRole === 'owner' ? tw('roleOwner') : nextRole === 'editor' ? tw('roleEditor') : tw('roleViewer');
+      if (onToast) onToast(tw('memberRoleUpdatedToast', { name: memberName, role: roleLabel }));
     } catch (err) {
       setErrorMsg(String(err?.message || err).replace(/^[A-Z_]+:\s*/, ''));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -207,7 +213,7 @@ const SharePermissionsModal = ({ isOpen, onClose, warehouse, onToast, onUpdated,
           {tab === 'passcode' ? (
             <form onSubmit={handleSavePasscode} className="space-y-4">
               {/* Code Box */}
-              <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-slate-900/70 border border-zinc-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-slate-900/70 border border-zinc-200 dark:border-slate-800 flex items-center justify-between gap-2">
                 <div>
                   <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
                     {tw('warehouseCodeLabel')}
@@ -216,9 +222,19 @@ const SharePermissionsModal = ({ isOpen, onClose, warehouse, onToast, onUpdated,
                     {warehouse.code}
                   </div>
                 </div>
-                <span className="px-3 py-1 rounded-xl bg-zinc-200/80 dark:bg-slate-800 text-[11px] font-black uppercase text-zinc-600 dark:text-slate-300">
-                  bcrypt Zero-Trust
-                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(warehouse.code);
+                      if (onToast) onToast(tw('codeCopiedToast'));
+                    } catch (e) {}
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-zinc-200/80 hover:bg-zinc-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-[11px] font-black uppercase text-zinc-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors"
+                >
+                  <Icon name="copy" size={13} />
+                  <span>{tw('copyCodeBtn')}</span>
+                </button>
               </div>
 
               {/* One-Time Reveal Banner */}
@@ -381,7 +397,7 @@ const SharePermissionsModal = ({ isOpen, onClose, warehouse, onToast, onUpdated,
                         type="button"
                         onClick={() => handleRevoke(m)}
                         className="p-2 rounded-xl text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-                        title="Revoke"
+                        title={tw('revokeMemberBtnTitle')}
                       >
                         <Icon name="trash-2" size={15} />
                       </button>

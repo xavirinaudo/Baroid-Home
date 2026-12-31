@@ -1,4 +1,4 @@
-import { supabase, normalizeAuthEmail, extractEmployeeId } from './supabaseClient';
+import { supabase, normalizeAuthEmail, extractEmployeeId, isValidAuthEmail, isLegajoIdentifier } from './supabaseClient';
 import {
   saveWarehouseCache,
   loadWarehouseCache,
@@ -37,11 +37,15 @@ export const generateRequestId = () => {
 // ============================================================================
 // AUTHENTICATION (2-Step Simple Signup + Email/Legajo Login + Quick Switch)
 // ============================================================================
-export const signUpOperator = async ({ firstName, lastName, identifier, password, company }) => {
+export const signUpOperator = async ({ firstName, lastName, identifier, employeeId: explicitEmpId, password, company }) => {
   if (!supabase) throw new Error('Cloud not configured');
   const email = normalizeAuthEmail(identifier);
-  const employeeId = extractEmployeeId(identifier);
-  if (!email) throw new Error('Ingresa un correo o legajo válido.');
+  const extractedEmp = extractEmployeeId(identifier);
+  const cleanExplicitEmp = String(explicitEmpId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const employeeId = extractedEmp || cleanExplicitEmp || '';
+  if (!email || (!isLegajoIdentifier(identifier) && !isValidAuthEmail(email))) {
+    throw new Error('INVALID_EMAIL');
+  }
 
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -50,7 +54,7 @@ export const signUpOperator = async ({ firstName, lastName, identifier, password
       data: {
         first_name: String(firstName || '').trim(),
         last_name: String(lastName || '').trim(),
-        employee_id: employeeId || '',
+        employee_id: employeeId,
         company: String(company || 'Baroid / Halliburton').trim()
       }
     }
@@ -62,7 +66,9 @@ export const signUpOperator = async ({ firstName, lastName, identifier, password
 export const signInOperator = async ({ identifier, password }) => {
   if (!supabase) throw new Error('Cloud not configured');
   const email = normalizeAuthEmail(identifier);
-  if (!email) throw new Error('Ingresa un correo o legajo válido.');
+  if (!email || (!isLegajoIdentifier(identifier) && !isValidAuthEmail(email))) {
+    throw new Error('INVALID_EMAIL');
+  }
 
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) throw error;
@@ -120,9 +126,9 @@ export const fetchMyProfile = async (userId) => {
 // ============================================================================
 // WAREHOUSE ACCESS & MANAGEMENT RPCs
 // ============================================================================
-export const fetchCommandCenterSummary = async () => {
+export const fetchCommandCenterSummary = async (userId = null) => {
   if (!supabase) return { warehouses: [], product_matrix: [], total_in_transit: 0 };
-  const cacheKey = 'cached_command_center_summary';
+  const cacheKey = userId ? `cached_command_center_summary_${userId}` : 'cached_command_center_summary';
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     const cached = await getSyncMeta(cacheKey);
     return cached ? { ...cached, fromCache: true } : { warehouses: [], product_matrix: [], total_in_transit: 0, fromCache: true };
@@ -292,7 +298,8 @@ export const executePalletMutation = async ({
   expectedRowVersion = null,
   payload = {},
   label = '',
-  tempPalletId = null
+  tempPalletId = null,
+  ownerUserId = null
 }) => {
   const clientRequestId = generateRequestId();
   const enrichedPayload = {
@@ -316,6 +323,7 @@ export const executePalletMutation = async ({
     await enqueueOfflineMutation({
       client_request_id: clientRequestId,
       warehouse_id: warehouseId,
+      owner_user_id: ownerUserId,
       rpc_name: 'mutate_pallet_atomic',
       args: rpcArgs,
       label: label || opType,
@@ -333,6 +341,7 @@ export const executePalletMutation = async ({
       await enqueueOfflineMutation({
         client_request_id: clientRequestId,
         warehouse_id: warehouseId,
+        owner_user_id: ownerUserId,
         rpc_name: 'mutate_pallet_atomic',
         args: rpcArgs,
         label: label || opType,
@@ -462,12 +471,12 @@ export const createCustomProductCloud = async ({ warehouseId, name, productType,
 // ============================================================================
 // OFFLINE OUTBOX FIFO DRAIN (Zero duplicates via client_request_id + tmp_id remap)
 // ============================================================================
-export const drainOfflineOutbox = async () => {
+export const drainOfflineOutbox = async (ownerUserId = null) => {
   if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-    return { synced: 0, conflicts: 0, remaining: (await listOutboxMutations()).length };
+    return { synced: 0, conflicts: 0, remaining: (await listOutboxMutations(ownerUserId)).length };
   }
 
-  const queue = await listOutboxMutations();
+  const queue = await listOutboxMutations(ownerUserId);
   let synced = 0;
   let conflicts = 0;
   const tempIdMap = new Map(); // tmp_<uuid> -> real Supabase UUID
@@ -550,7 +559,7 @@ export const drainOfflineOutbox = async () => {
     }
   }
 
-  const remaining = (await listOutboxMutations()).length;
+  const remaining = (await listOutboxMutations(ownerUserId)).length;
   return { synced, conflicts, remaining };
 };
 
@@ -558,12 +567,12 @@ export const discardOutboxMutation = async (clientRequestId) => {
   await removeOutboxMutation(clientRequestId);
 };
 
-export const retryOutboxConflict = async (clientRequestId) => {
-  const queue = await listOutboxMutations();
+export const retryOutboxConflict = async (clientRequestId, ownerUserId = null) => {
+  const queue = await listOutboxMutations(ownerUserId);
   const found = queue.find((m) => m.client_request_id === clientRequestId);
   if (!found) return;
   await updateOutboxMutation({ ...found, status: 'pending', conflict_detail: null });
-  return drainOfflineOutbox();
+  return drainOfflineOutbox(ownerUserId);
 };
 
 // ============================================================================
@@ -853,7 +862,7 @@ export const importLocalPalletsToCloud = async ({ warehouseId, sector, catalog, 
   });
 };
 
-export const saveWarehouseBariteSilosCloud = async (warehouseId, silos) => {
+export const saveWarehouseBariteSilosCloud = async (warehouseId, silos, ownerUserId = null) => {
   const cleanSilos = Array.isArray(silos) ? silos : [];
   const rpcArgs = {
     p_warehouse_id: warehouseId,
@@ -861,8 +870,8 @@ export const saveWarehouseBariteSilosCloud = async (warehouseId, silos) => {
   };
 
   const enqueueSilos = async () => {
-    // Reemplazar si ya había una actualización de silos pendiente para este mismo almacén
-    const existing = await listOutboxMutations();
+    // Reemplazar si ya había una actualización de silos pendiente para este mismo almacén y usuario
+    const existing = await listOutboxMutations(ownerUserId);
     for (const m of existing) {
       if (m.rpc_name === 'save_warehouse_barite_silos' && m.warehouse_id === warehouseId) {
         await removeOutboxMutation(m.client_request_id);
@@ -872,6 +881,7 @@ export const saveWarehouseBariteSilosCloud = async (warehouseId, silos) => {
     await enqueueOfflineMutation({
       client_request_id: clientRequestId,
       warehouse_id: warehouseId,
+      owner_user_id: ownerUserId,
       rpc_name: 'save_warehouse_barite_silos',
       args: rpcArgs,
       label: `Silos de Barita (${cleanSilos.length})`

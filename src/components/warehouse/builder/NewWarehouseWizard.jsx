@@ -55,7 +55,7 @@ const NewWarehouseWizard = ({ isOpen, onClose, onCreated, onToast, lang = 'es' }
       sectors = [
         {
           legacy_key: 'principal',
-          name: 'Zona de Productos Químicos',
+          name: tw('defaultSectorName'),
           sector_type: 'mixto',
           layout_config: {
             zones: { mixto: buildDefaultZoneConfig(Number(customRows) || 4, Number(customCols) || 8) },
@@ -139,7 +139,7 @@ const NewWarehouseWizard = ({ isOpen, onClose, onCreated, onToast, lang = 'es' }
                   {createdInfo.name}
                 </h4>
                 <p className="text-xs font-mono font-black text-emerald-700 dark:text-emerald-300">
-                  CODE: {createdInfo.code}
+                  {tw('codeShortLabel')}: {createdInfo.code}
                 </p>
               </div>
 
@@ -318,7 +318,7 @@ const NewWarehouseWizard = ({ isOpen, onClose, onCreated, onToast, lang = 'es' }
               {templateId === 'blank_custom' && (
                 <div className="grid grid-cols-2 gap-3 p-3.5 rounded-2xl bg-zinc-50 dark:bg-slate-900/60 border border-zinc-200 dark:border-slate-800">
                   <div>
-                    <label className="block text-xs font-bold text-zinc-500 mb-1">Filas (1–20)</label>
+                    <label className="block text-xs font-bold text-zinc-500 mb-1">{tw('rowsRangeLabel')}</label>
                     <input
                       type="number"
                       min={1}
@@ -329,7 +329,7 @@ const NewWarehouseWizard = ({ isOpen, onClose, onCreated, onToast, lang = 'es' }
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-zinc-500 mb-1">Columnas (1–26)</label>
+                    <label className="block text-xs font-bold text-zinc-500 mb-1">{tw('colsRangeLabel')}</label>
                     <input
                       type="number"
                       min={1}

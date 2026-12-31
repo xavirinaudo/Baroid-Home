@@ -106,6 +106,9 @@ const buildLocalFallbackBundle = () => {
 const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) => {
   const tw = useWarehouseI18n(lang);
   const rtRef = useRef(null);
+  const activeWarehouseIdRef = useRef('');
+  const loadSeqRef = useRef(0);
+  const rtReloadTimerRef = useRef(null);
 
   // Auth & Mode
   const [authReady, setAuthReady] = useState(false);
@@ -154,10 +157,10 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
   }, []);
 
   const refreshOutbox = useCallback(async () => {
-    const items = await listOutboxMutations();
+    const items = await listOutboxMutations(user?.id || null);
     setOutboxItems(items);
     return items;
-  }, []);
+  }, [user?.id]);
 
   // 1. Auth Session Bootstrap
   useEffect(() => {
@@ -217,25 +220,32 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     };
   }, [user?.id, isLocalMode]);
 
+  useEffect(() => {
+    activeWarehouseIdRef.current = activeWarehouseId;
+  }, [activeWarehouseId]);
+
   // 2. Load Command Center Summary when signed in
   const loadSummary = useCallback(async () => {
     if (!user || isLocalMode) return;
     setSummaryLoading(true);
     try {
-      const res = await fetchCommandCenterSummary();
+      const res = await fetchCommandCenterSummary(user.id);
       setSummary(res);
       if (res.warehouses?.length > 0) {
-        const exists = res.warehouses.some((w) => w.id === activeWarehouseId);
+        const exists = res.warehouses.some((w) => w.id === activeWarehouseIdRef.current);
         if (!exists) {
           setActiveWarehouseId(res.warehouses[0].id);
         }
+      } else {
+        setActiveWarehouseId('');
+        setActiveBundle(null);
       }
     } catch (e) {
       console.warn('Error loading command center:', e);
     } finally {
       setSummaryLoading(false);
     }
-  }, [user, isLocalMode, activeWarehouseId]);
+  }, [user, isLocalMode]);
 
   useEffect(() => {
     if (user && !isLocalMode) {
@@ -244,18 +254,20 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     }
   }, [user, isLocalMode, loadSummary, refreshOutbox]);
 
-  // 3. Load Active Warehouse Full Data (Cloud or Local Mode)
+  // 3. Load Active Warehouse Full Data (Cloud or Local Mode) with sequence guard against out-of-order responses
   const reloadActiveWarehouse = useCallback(
-    async (whId = activeWarehouseId) => {
+    async (whId = activeWarehouseIdRef.current) => {
       if (isLocalMode) {
         setActiveBundle((prev) => prev || buildLocalFallbackBundle());
         setActiveSectorId('local_sec_principal');
         return;
       }
       if (!user || !whId) return;
+      const reqSeq = ++loadSeqRef.current;
       try {
         localStorage.setItem('baroid_active_wh_id', whId);
         const bundle = await loadWarehouseFull(whId);
+        if (reqSeq !== loadSeqRef.current) return;
         if (bundle) {
           setActiveBundle(bundle);
           setActiveSectorId((prev) =>
@@ -267,7 +279,18 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
         console.warn('Error loading warehouse:', e);
       }
     },
-    [activeWarehouseId, isLocalMode, user]
+    [isLocalMode, user]
+  );
+
+  const scheduleRealtimeReload = useCallback(
+    (whId) => {
+      if (rtReloadTimerRef.current) clearTimeout(rtReloadTimerRef.current);
+      rtReloadTimerRef.current = setTimeout(() => {
+        rtReloadTimerRef.current = null;
+        reloadActiveWarehouse(whId);
+      }, 300);
+    },
+    [reloadActiveWarehouse]
   );
 
   useEffect(() => {
@@ -297,22 +320,26 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       } else if (ev.type === 'PRESENCE') {
         setPresenceUsers(ev.users || []);
       } else if (ev.type === 'PG_CHANGE') {
-        if (ev.table === 'warehouse_members' && ev.newRow?.user_id === user.id && ev.newRow?.status === 'revoked') {
-          showToast(lang === 'es' ? 'Tu acceso a este almacén fue revocado.' : 'Your access to this warehouse was revoked.');
-          setActiveBundle(null);
-          setActiveView('command');
+        if (ev.table === 'warehouse_members') {
+          if (ev.newRow?.user_id === user.id && ev.newRow?.status === 'revoked') {
+            showToast(lang === 'es' ? 'Tu acceso a este almacén fue revocado.' : 'Your access to this warehouse was revoked.');
+            setActiveBundle(null);
+            setActiveView('command');
+            loadSummary();
+            return;
+          }
+          // Actualizar permisos en vivo (ej. viewer -> editor) sin requerir F5
           loadSummary();
-          return;
         }
-        reloadActiveWarehouse(activeWarehouseId);
+        scheduleRealtimeReload(activeWarehouseId);
         if (ev.table === 'stock_transfers') loadSummary();
       } else if (ev.type === 'ONLINE_RECOVERED' || ev.type === 'RESYNC_NEEDED') {
-        const res = await drainOfflineOutbox();
+        const res = await drainOfflineOutbox(user.id);
         await refreshOutbox();
         if (res.synced > 0) {
           showToast(lang === 'es' ? `✓ ${res.synced} cambio(s) offline sincronizados.` : `✓ ${res.synced} offline change(s) synced.`);
         }
-        reloadActiveWarehouse(activeWarehouseId);
+        scheduleRealtimeReload(activeWarehouseId);
         loadSummary();
       }
     });
@@ -322,10 +349,11 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     return () => {
       unsub();
     };
-  }, [isLocalMode, user, activeWarehouseId, profile, summary.warehouses, reloadActiveWarehouse, loadSummary, refreshOutbox, showToast, lang]);
+  }, [isLocalMode, user, activeWarehouseId, profile, summary.warehouses, scheduleRealtimeReload, loadSummary, refreshOutbox, showToast, lang]);
 
   useEffect(() => {
     return () => {
+      if (rtReloadTimerRef.current) clearTimeout(rtReloadTimerRef.current);
       rtRef.current?.destroy();
     };
   }, []);
@@ -383,11 +411,11 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     const onOffline = () => setSyncStatus('offline');
     const onOnline = async () => {
       setSyncStatus('connecting');
-      const items = await listOutboxMutations();
+      const items = await listOutboxMutations(user?.id || null);
       if (items.length > 0 && user) {
         setSyncingOutbox(true);
         try {
-          const res = await drainOfflineOutbox();
+          const res = await drainOfflineOutbox(user.id);
           await refreshOutbox();
           if (res.synced > 0) {
             showToast(
@@ -461,9 +489,14 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       opType: 'RECEPTION',
       payload,
       label: `${lang === 'en' ? 'Receive' : 'Recepción'} ${payload.product_name} (${payload.col_label}${payload.row_label})`,
-      tempPalletId
+      tempPalletId,
+      ownerUserId: user?.id || null
     });
-    if (res?.status === 'QUEUED_OFFLINE') {
+    if (res?.status === 'CONFLICT') {
+      showToast(tw('conflictSlotOccupiedToast'));
+      await reloadActiveWarehouse(activeWarehouseId);
+      loadSummary();
+    } else if (res?.status === 'QUEUED_OFFLINE') {
       if (activeBundle) {
         const optimisticPal = {
           id: tempPalletId,
@@ -566,7 +599,8 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
       opType,
       expectedRowVersion,
       payload,
-      label: niceLabel
+      label: niceLabel,
+      ownerUserId: user?.id || null
     });
     if (res?.status === 'QUEUED_OFFLINE') {
       if (activeBundle) {
@@ -673,8 +707,14 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
         },
         label: targetPallet
           ? `${lang === 'en' ? 'Swap' : 'Intercambio'} ${sourcePallet.col_label}${sourcePallet.row_label} ↔ ${toColLabel}${toRowLabel}`
-          : `${lang === 'en' ? 'Move' : 'Mover'} ${sourcePallet.product_name} → ${toColLabel}${toRowLabel}`
+          : `${lang === 'en' ? 'Move' : 'Mover'} ${sourcePallet.product_name} → ${toColLabel}${toRowLabel}`,
+        ownerUserId: user?.id || null
       });
+      if (res?.status === 'CONFLICT') {
+        showToast(res.reason === 'SLOT_OCCUPIED' ? tw('conflictSlotOccupiedToast') : tw('conflictVersionToast'));
+        await reloadActiveWarehouse(activeWarehouseId);
+        return;
+      }
       if (res?.status === 'QUEUED_OFFLINE') {
         if (activeBundle) {
           const nextPallets = activeBundle.pallets.map((p) => {
@@ -961,7 +1001,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     }
 
     try {
-      const res = await saveWarehouseBariteSilosCloud(activeBundle.warehouse.id, cleanSilos);
+      const res = await saveWarehouseBariteSilosCloud(activeBundle.warehouse.id, cleanSilos, user?.id || null);
       await saveWarehouseCache(activeBundle.warehouse.id, nextBundle);
       if (res?.status === 'QUEUED_OFFLINE') {
         await refreshOutbox();
@@ -991,7 +1031,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
     }
     setSyncingOutbox(true);
     try {
-      const res = await drainOfflineOutbox();
+      const res = await drainOfflineOutbox(user?.id || null);
       await refreshOutbox();
       if (activeWarehouseId) await reloadActiveWarehouse(activeWarehouseId);
       loadSummary();
@@ -1015,7 +1055,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
   const handleRetryOutboxItem = async (clientRequestId) => {
     setSyncingOutbox(true);
     try {
-      await retryOutboxConflict(clientRequestId);
+      await retryOutboxConflict(clientRequestId, user?.id || null);
       await refreshOutbox();
       if (activeWarehouseId) await reloadActiveWarehouse(activeWarehouseId);
     } finally {
@@ -1422,7 +1462,11 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
                 <button
                   type="button"
                   onClick={async () => {
+                    await rtRef.current?.disconnect();
+                    setPresenceUsers([]);
                     await signOutOperator();
+                    localStorage.removeItem('baroid_active_wh_id');
+                    setActiveWarehouseId('');
                     setActiveBundle(null);
                     setSummary({ warehouses: [], product_matrix: [], total_in_transit: 0 });
                   }}
@@ -1572,6 +1616,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
           showToast(tw('joinSuccess', { name: res.name, role: res.role }));
           await loadSummary();
           setActiveWarehouseId(res.warehouse_id);
+          await reloadActiveWarehouse(res.warehouse_id);
           setActiveView('map');
         }}
         lang={lang}
@@ -1583,6 +1628,7 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
         onCreated={async (res) => {
           await loadSummary();
           setActiveWarehouseId(res.id);
+          await reloadActiveWarehouse(res.id);
           setActiveView('map');
         }}
         onToast={showToast}
@@ -1630,6 +1676,16 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
         onClose={closePalletModal}
         onConfirm={handleConfirmPalletAction}
         pallet={actionPallet}
+        livePallet={
+          actionPallet && activeBundle?.pallets
+            ? activeBundle.pallets.find((p) => p.id === actionPallet.id) || null
+            : null
+        }
+        palletRemoved={Boolean(
+          actionPallet &&
+            activeBundle?.pallets &&
+            !activeBundle.pallets.some((p) => p.id === actionPallet.id)
+        )}
         canEdit={canEdit}
         editingBy={
           actionPallet
@@ -1678,8 +1734,14 @@ const WarehouseLotsSystem = ({ lang = 'es', setLang, darkMode, setDarkMode }) =>
           lang={lang}
           isSwitchMode
           onClose={() => setShowSwitchOperator(false)}
-          onSuccess={() => {
+          onSuccess={async () => {
             setShowSwitchOperator(false);
+            await rtRef.current?.disconnect();
+            setPresenceUsers([]);
+            localStorage.removeItem('baroid_active_wh_id');
+            setActiveWarehouseId('');
+            setActiveBundle(null);
+            setActiveView('command');
             showToast(lang === 'es' ? '✓ Operador de turno actualizado.' : '✓ Shift operator switched.');
             loadSummary();
           }}

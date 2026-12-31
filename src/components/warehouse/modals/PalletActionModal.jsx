@@ -28,6 +28,8 @@ const PalletActionModal = ({
   onClose,
   onConfirm,
   pallet,
+  livePallet = null,
+  palletRemoved = false,
   canEdit = true,
   editingBy = null,
   lang = 'es'
@@ -41,12 +43,23 @@ const PalletActionModal = ({
   const [hasAmbiguity, setHasAmbiguity] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [activePalletSnap, setActivePalletSnap] = useState(pallet);
 
   useEscapeStack(isOpen, onClose, 35);
 
-  const currentQty = Number(pallet?.qty ?? pallet?.quantity ?? 0);
-  const defaultUw = Number(pallet?.unit_weight ?? pallet?.unitWeight ?? 25) || 25;
-  const unit = pallet?.unit || 'KG';
+  const effectivePallet = activePalletSnap || pallet;
+  const hasRemoteUpdate = Boolean(
+    livePallet &&
+      effectivePallet &&
+      livePallet.id === effectivePallet.id &&
+      livePallet.row_version != null &&
+      effectivePallet.row_version != null &&
+      Number(livePallet.row_version) !== Number(effectivePallet.row_version)
+  );
+
+  const currentQty = Number(effectivePallet?.qty ?? effectivePallet?.quantity ?? 0);
+  const defaultUw = Number(effectivePallet?.unit_weight ?? effectivePallet?.unitWeight ?? 25) || 25;
+  const unit = effectivePallet?.unit || 'KG';
   const isLiquid = unit === 'LT';
   const isIbc = isLiquid && (defaultUw >= 900 || defaultUw <= 1);
   const pkgLabel = getPackageKindLabel(unit, unitWeight, lang);
@@ -54,15 +67,19 @@ const PalletActionModal = ({
 
   useEffect(() => {
     if (!isOpen || !pallet) return;
+    setActivePalletSnap(pallet);
+    const initUw = Number(pallet?.unit_weight ?? pallet?.unitWeight ?? 25) || 25;
+    const initQty = Number(pallet?.qty ?? pallet?.quantity ?? 0);
+    const initLiq = (pallet?.unit || 'KG') === 'LT';
     setActionTab('recount');
-    setUnitWeight(defaultUw);
+    setUnitWeight(initUw);
     // Líquidos siempre abren en Litros (LT) directos; IBC no permite carga por envase para evitar confusión (ej. 500 IBC vs 500 LT)
-    setInputMode(isLiquid ? 'direct' : (defaultUw > 1 && currentQty >= defaultUw ? 'packages' : 'direct'));
+    setInputMode(initLiq ? 'direct' : (initUw > 1 && initQty >= initUw ? 'packages' : 'direct'));
     setPackagesInput('');
     setDirectInput('');
     setErrorMsg('');
     setHasAmbiguity(false);
-  }, [isOpen, pallet?.id, defaultUw, isLiquid]);
+  }, [isOpen, pallet?.id]);
 
   const preview = useMemo(() => {
     const rawStr = inputMode === 'packages' ? packagesInput : directInput;
@@ -145,7 +162,7 @@ const PalletActionModal = ({
 
       await onConfirm({
         opType,
-        expectedRowVersion: pallet.row_version ?? null,
+        expectedRowVersion: effectivePallet?.row_version ?? null,
         payload
       });
       onClose();
@@ -215,6 +232,37 @@ const PalletActionModal = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {palletRemoved && (
+            <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-700 text-xs font-bold text-red-700 dark:text-red-300 flex items-center gap-2">
+              <Icon name="alert-triangle" size={16} className="shrink-0" />
+              <span>{tw('conflictPalletGoneBanner')}</span>
+            </div>
+          )}
+
+          {!palletRemoved && hasRemoteUpdate && livePallet && (
+            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-400 text-xs font-bold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+              <span>
+                {tw('conflictLiveUpdatedBanner', {
+                  qty: formatQty(Number(livePallet.qty || 0), lang),
+                  unit: livePallet.unit || unit
+                })}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePalletSnap(livePallet);
+                  setUnitWeight(Number(livePallet.unit_weight || defaultUw) || 25);
+                  setPackagesInput('');
+                  setDirectInput('');
+                  setErrorMsg('');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-black uppercase shrink-0"
+              >
+                {tw('refreshModalBtn')}
+              </button>
+            </div>
+          )}
+
           {editingBy && (
             <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs font-bold text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
               <span
@@ -434,7 +482,7 @@ const PalletActionModal = ({
               {canEdit && (
                 <button
                   type="submit"
-                  disabled={busy || isNegative || hasAmbiguity}
+                  disabled={busy || isNegative || hasAmbiguity || palletRemoved}
                   className="min-h-[44px] px-5 btn-primary rounded-2xl text-xs font-black uppercase tracking-wider shadow-lg disabled:opacity-40"
                 >
                   {busy ? tw('loadingLabel') : tw('saveBtn')}

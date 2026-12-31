@@ -91,6 +91,7 @@ export const enqueueOfflineMutation = async (mutation) => {
   const record = {
     client_request_id: mutation.client_request_id || (crypto?.randomUUID ? crypto.randomUUID() : `mut-${Date.now()}-${Math.random()}`),
     warehouse_id: mutation.warehouse_id,
+    owner_user_id: mutation.owner_user_id || null,
     rpc_name: mutation.rpc_name || 'mutate_pallet_atomic',
     args: mutation.args,
     label: mutation.label || mutation.args?.p_op_type || 'MUTATION',
@@ -108,12 +109,14 @@ export const enqueueOfflineMutation = async (mutation) => {
   return record;
 };
 
-export const listOutboxMutations = async () => {
+export const listOutboxMutations = async (ownerUserId = null) => {
   try {
     const items = await runTx(STORE_OUTBOX, 'readonly', (s) => s.getAll());
-    return Array.isArray(items)
-      ? items.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-      : [];
+    if (!Array.isArray(items)) return [];
+    const filtered = ownerUserId
+      ? items.filter((item) => !item.owner_user_id || item.owner_user_id === ownerUserId)
+      : items;
+    return filtered.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   } catch (e) {
     return [];
   }
